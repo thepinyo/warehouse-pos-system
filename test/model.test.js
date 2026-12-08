@@ -290,3 +290,36 @@ test('configurable shelf levels preserve placement and reject invalid reductions
   assert.equal(model.validState({ ...state, objects: state.objects.map(item => item.id === shelf.id ? { ...item, levelCount: 0 } : item) }), false);
   assert.equal(model.validState({ ...state, objects: state.objects.map(item => item.id === shelf.id ? { ...item, levelCount: 2.5 } : item) }), false);
 });
+
+test('adding levels preserves spacing, existing box heights, and grows the rack', () => {
+  for (const style of ['low', 'rack', 'tall']) {
+    const shelf = { ...model.sample().objects[2], style, levelCount: 1 };
+    const first = model.shelfGeometry(shelf);
+    for (const count of [2, 4, 8]) {
+      const enlarged = { ...shelf, levelCount: count }, geometry = model.shelfGeometry(enlarged);
+      assert.equal(geometry.step, first.step);
+      assert.equal(geometry.height, first.height + (count - 1) * first.step);
+      for (let level = 0; level < count; level++) {
+        assert.equal(model.boxGeometry(enlarged, level, 0, 'medium').base, 5 + level * first.step);
+      }
+    }
+    assert.equal(model.shelfGeometry({ ...shelf, levelCount: 4 }).height, style === 'low' ? 77 : style === 'rack' ? 78 : 100);
+  }
+});
+
+test('older layouts with tall stacks retain their spacing and survive save and load', () => {
+  const state = model.sample(), shelf = state.objects[2];
+  shelf.levelCount = 2;
+  const base = { id: 'legacy-base', type: 'product', style: 'boxes', name: 'box', color: '#e5ad61', rotation: 0, x: shelf.x, y: shelf.y, shelfId: shelf.id, level: 0, slot: 0, boxSize: 'large' };
+  state.objects.push(base, { ...base, id: 'legacy-top', stackOn: base.id });
+  assert.equal(model.validState(state), false);
+  const migrated = model.migrateLayout(state);
+  const restoredShelf = migrated.objects.find(item => item.id === shelf.id);
+  assert.equal(restoredShelf.legacyLevelSpacing, 73);
+  assert.equal(model.validState(migrated), true);
+  assert.equal(model.shelfGeometry({ ...restoredShelf, levelCount: 3 }).step, 73);
+  assert.equal(model.canResizeShelf(migrated, { ...restoredShelf, levelCount: 3 }, 1, 1), true);
+  const loaded = model.migrateLayout(JSON.parse(JSON.stringify(migrated)));
+  assert.equal(model.validState(loaded), true);
+  assert.equal(model.placedBoxGeometry(loaded, loaded.objects.find(item => item.id === 'legacy-top')).base, 17);
+});

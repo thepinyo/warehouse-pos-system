@@ -403,8 +403,18 @@
   }
   function applyViewBox() {
     const viewWidth = viewMode === 'front' ? state.width * 60 + 60 : viewMode === 'side' ? state.depth * 60 + 60 : viewMode === 'top' ? state.width * 55 + 60 : (state.width + state.depth) * 36 + 60;
-    const viewHeight = viewMode === 'front' || viewMode === 'side' ? 200 : viewMode === 'top' ? state.depth * 55 + 60 : (state.width + state.depth) * 18 + 195;
-    $('warehouse').setAttribute('viewBox', `${(viewWidth - viewWidth / zoom) / 2} ${(viewHeight - viewHeight / zoom) / 2} ${viewWidth / zoom} ${viewHeight / zoom}`);
+    const baseHeight = viewMode === 'front' || viewMode === 'side' ? 200 : viewMode === 'top' ? state.depth * 55 + 60 : (state.width + state.depth) * 18 + 195;
+    let top = 0;
+    if (viewMode !== 'top') for (const shelf of state.objects.filter(item => item.type === 'shelf')) {
+      const g = M.shelfGeometry(shelf);
+      const height = Math.max(g.height, ...state.objects.filter(item => item.shelfId === shelf.id).map(item => {
+        const box = M.placedBoxGeometry(state, item);
+        return box.base + box.height;
+      }));
+      for (const x of [g.x1, g.x2]) for (const y of [g.y1, g.y2]) top = Math.min(top, project(x, y, height)[1] - 30);
+    }
+    const viewHeight = baseHeight - top;
+    $('warehouse').setAttribute('viewBox', `${(viewWidth - viewWidth / zoom) / 2} ${top + (viewHeight - viewHeight / zoom) / 2} ${viewWidth / zoom} ${viewHeight / zoom}`);
   }
   function drawShelfLabel(shelf, occupied, view, measure) {
     const { width, depth } = M.sizeOf(shelf);

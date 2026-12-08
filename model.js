@@ -95,9 +95,10 @@
   }
   function shelfGeometry(shelf) {
     const size = sizeOf(shelf), levels = shelfLevels(shelf);
-    const height = shelf.style === 'tall' ? 100 : shelf.style === 'low' ? 53 : 78;
+    const step = Math.max(shelf.style === 'tall' ? 95 / 3 : shelf.style === 'low' ? 24 : 73 / 3, shelf.legacyLevelSpacing ?? 0);
+    const height = 5 + levels * step;
     const xMargin = shelf.rotation ? .22 : .1, yMargin = shelf.rotation ? .1 : .22;
-    return { x1: shelf.x + xMargin, x2: shelf.x + size.width - xMargin, y1: shelf.y + yMargin, y2: shelf.y + size.depth - yMargin, height, levels, step: (height - 5) / Math.max(levels, 1) };
+    return { x1: shelf.x + xMargin, x2: shelf.x + size.width - xMargin, y1: shelf.y + yMargin, y2: shelf.y + size.depth - yMargin, height, levels, step };
   }
   function boxGeometry(shelf, level, slot, boxSize, legacySize = false) {
     const g = shelfGeometry(shelf);
@@ -155,15 +156,26 @@
     return next.objects.every(box => box.shelfId !== shelf.id || canPlaceOnShelf(next, shelf.id, box.level, box.slot, box.id, box.boxSize, box.legacySize, box.stackOn));
   };
   function migrateLayout(state) {
-    if (!state || state.gridVersion === 3 || !Array.isArray(state.objects)) return state;
-    if (state.gridVersion !== undefined && state.gridVersion !== 2) return state;
-    return { ...state, gridVersion: 3, objects: state.objects.map(item => {
+    if (!state || !Array.isArray(state.objects)) return state;
+    if (state.gridVersion !== undefined && state.gridVersion !== 2 && state.gridVersion !== 3) return state;
+    let migratedState = state.gridVersion === 3 ? state : { ...state, gridVersion: 3, objects: state.objects.map(item => {
       if (!item) return item;
       let migrated = item;
       if (state.gridVersion === undefined && item.shelfId) migrated = { ...migrated, slot: Math.floor(item.slot / 2) * maxGridRows + item.slot % 2, legacySize: true };
       if (isPillar(item)) migrated = { ...migrated, width: item.width ?? 1, depth: item.depth ?? 1, legacyPillar: true };
       return migrated;
     }) };
+    for (const shelf of migratedState.objects) {
+      if (!shelf || shelf.type !== 'shelf' || shelf.legacyLevelSpacing !== undefined || shelfLevels(shelf) < 1) continue;
+      const oldHeight = shelf.style === 'tall' ? 100 : shelf.style === 'low' ? 53 : 78;
+      const oldStep = (oldHeight - 5) / shelfLevels(shelf);
+      if (oldStep <= shelfGeometry(shelf).step || canResizeShelf(migratedState, shelf, sizeOf(shelf).width)) continue;
+      const preserved = { ...shelf, legacyLevelSpacing: oldStep };
+      if (canResizeShelf(migratedState, preserved, sizeOf(shelf).width)) {
+        migratedState = { ...migratedState, objects: migratedState.objects.map(item => item === shelf ? preserved : item) };
+      }
+    }
+    return migratedState;
   }
   function validState(state) {
     if (!state || state.gridVersion !== 3 || typeof state.name !== 'string' || state.name.length > 40 || !Array.isArray(state.objects) || !canResize(state, state.width, state.depth)) return false;
@@ -177,6 +189,7 @@
       if (item.type === 'shelf') {
         if (item.code !== undefined && (typeof item.code !== 'string' || item.code.length > 24)) return false;
         if (item.levelCount !== undefined && (!Number.isInteger(item.levelCount) || item.levelCount < 1 || item.levelCount > 8)) return false;
+        if (item.legacyLevelSpacing !== undefined && (typeof item.legacyLevelSpacing !== 'number' || !Number.isFinite(item.legacyLevelSpacing) || item.legacyLevelSpacing <= 0 || item.legacyLevelSpacing > 95)) return false;
         const code = shelfCode(item).toLocaleLowerCase();
         if (codes.has(code)) return false;
         codes.add(code);
