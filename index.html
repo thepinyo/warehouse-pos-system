@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f6f8">
+  <title>Warehouse Studio — ออกแบบโกดัง</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="model.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><div class="brand-icon">◈</div><div><strong>warehouse<span>studio</span></strong><small>พื้นที่ออกแบบโกดังของคุณ</small></div></div>
+    <div class="top-actions"><span class="prototype-tag"><span></span> PROTOTYPE</span><button class="button button-outline" id="reset-btn">↺ <span>เริ่มต้นใหม่</span></button></div>
+  </header>
+  <main>
+    <div class="page-heading">
+      <div><div class="eyebrow">WAREHOUSE PLANNER <span>/</span> พื้นที่ทำงาน</div><h1>ออกแบบโกดังของคุณ <span>✦</span></h1><p>วางแผนพื้นที่ จัดวางชั้นวางและสินค้า ในมุมมองที่เข้าใจง่าย</p></div>
+      <div class="saved-status" id="save-status"><span>●</span> บันทึกอัตโนมัติ</div>
+    </div>
+    <div class="workspace">
+      <aside class="panel tools-panel">
+        <div class="panel-heading"><div><div class="section-kicker">ELEMENTS</div><h2>องค์ประกอบ</h2></div><span class="count-badge">01</span></div>
+        <p class="panel-description">เลือกสิ่งที่ต้องการ แล้วคลิกช่องว่างเพื่อจัดวาง</p>
+        <div class="tool-group-label">เครื่องมือ</div>
+        <div class="tools" role="group" aria-label="เครื่องมือจัดผัง">
+          <button class="tool active" data-tool="select"><span class="tool-icon select-icon">↖</span><span><strong>เลือก / ลากย้าย</strong><small>คลิกเพื่อแก้ไข หรือลากย้าย</small></span><span class="tool-arrow">↗</span></button>
+          <button class="tool" data-tool="floor"><span class="tool-icon select-icon">▦</span><span><strong>พื้นที่พื้น</strong><small>เพิ่มพื้นที่แยกและปรับสี</small></span><span class="tool-arrow">＋</span></button>
+          <button class="tool" data-tool="shelf"><span class="tool-icon shelf-icon">▤</span><span><strong>ชั้นวางสินค้า</strong><small>จัดเก็บสินค้าเป็นระเบียบ</small></span><span class="tool-arrow">＋</span></button>
+          <button class="tool" data-tool="product"><span class="tool-icon product-icon">▣</span><span><strong>สินค้า / พาเลท</strong><small>เพิ่มบนพื้นหรือชั้นวาง</small></span><span class="tool-arrow">＋</span></button>
+          <button class="tool" data-tool="structure"><span class="tool-icon structure-icon">▥</span><span><strong>โครงสร้าง</strong><small>เสา ผนัง หรือสิ่งกีดขวาง</small></span><span class="tool-arrow">＋</span></button>
+        </div>
+        <div class="tip-card"><div class="tip-icon">✳</div><div><strong>เริ่มต้นง่าย ๆ</strong><p>เลือกองค์ประกอบทางด้านบน แล้วคลิกช่องว่างบนผังเพื่อเพิ่มลงในโกดัง</p></div></div>
+        <div class="legend"><div class="tool-group-label">สัญลักษณ์บนผัง</div><div><i class="dot dot-shelf"></i> ชั้นวาง <i class="dot dot-product"></i> สินค้า <i class="dot dot-structure"></i> โครงสร้าง</div></div>
+      </aside>
+      <section class="canvas-panel">
+        <div class="canvas-header"><div><div class="section-kicker">YOUR WORKSPACE</div><h2 id="canvas-title">โกดังของฉัน <span>⌄</span></h2><p id="canvas-subtitle">มุมมอง Isometric · 8 × 8 ช่อง</p></div><div class="view-picker" role="group" aria-label="เลือกมุมมอง"><button type="button" data-view="isometric" aria-pressed="true">Isometric</button><button type="button" data-view="front" aria-pressed="false">ด้านหน้า</button><button type="button" data-view="side" aria-pressed="false">ด้านข้าง</button><button type="button" data-view="top" aria-pressed="false">ด้านบน</button></div></div>
+        <div class="canvas-area" id="canvas-area">
+          <div class="canvas-hint" id="canvas-hint"><span>↖</span> คลิกเพื่อแก้ไข · ลากเพื่อย้าย</div>
+          <div class="camera-controls" role="group" aria-label="ควบคุมมุมมอง">
+            <button id="view-left" title="หมุนมุมมองไปทางซ้าย" aria-label="หมุนมุมมองไปทางซ้าย">↶</button>
+            <button id="view-right" title="หมุนมุมมองไปทางขวา" aria-label="หมุนมุมมองไปทางขวา">↷</button>
+            <span class="camera-divider"></span>
+            <button id="zoom-out" title="ซูมออก" aria-label="ซูมออก">−</button>
+            <span id="zoom-label">100%</span>
+            <button id="zoom-in" title="ซูมเข้า" aria-label="ซูมเข้า">+</button>
+          </div>
+          <svg id="warehouse" role="img" aria-label="ผังโกดังแบบ isometric" viewBox="0 0 900 600"></svg>
+          <div id="product-tooltip" class="product-tooltip" role="tooltip" hidden></div>
+          <div class="canvas-footer"><span><i></i> พื้นที่โกดัง</span><span id="canvas-size">8 × 8 ช่อง</span></div>
+        </div>
+        <div class="canvas-bottom"><div><span class="help-circle">?</span> <strong>วิธีใช้งาน</strong> <span>คลิกวาง · ลากย้าย · คลิกวัตถุเพื่อแก้ไข</span></div><span>ISOMETRIC VIEW <b>✳</b></span></div>
+      </section>
+      <aside class="panel properties-panel">
+        <div class="panel-heading"><div><div class="section-kicker">PROPERTIES</div><h2 id="properties-title">ตั้งค่าโกดัง</h2></div><span class="count-badge">02</span></div>
+        <p class="panel-description" id="properties-description">ปรับแต่งพื้นที่ให้เหมาะกับการใช้งานของคุณ</p>
+        <div id="warehouse-properties">
+          <div class="property-section"><div class="property-heading"><span class="mini-icon">⌂</span><div><strong>ข้อมูลโกดัง</strong><small>รายละเอียดพื้นที่ของคุณ</small></div></div>
+            <label for="warehouse-name">ชื่อโกดัง</label><input id="warehouse-name" maxlength="40">
+          </div>
+          <div class="property-section"><div class="property-heading"><span class="mini-icon">▦</span><div><strong>ขนาดพื้นที่</strong><small>กำหนดจำนวนช่องบนผัง</small></div></div>
+            <div class="field-row"><div><label for="grid-width">ความกว้าง</label><div class="input-unit"><input id="grid-width" type="number" min="3" max="12"><span>ช่อง</span></div></div><div><label for="grid-depth">ความลึก</label><div class="input-unit"><input id="grid-depth" type="number" min="3" max="12"><span>ช่อง</span></div></div></div>
+            <button class="button button-subtle" id="resize-btn">ปรับขนาดพื้นที่</button><p class="field-note">รองรับขนาด 3–12 ช่องต่อด้าน</p>
+          </div>
+        </div>
+        <div id="object-properties" hidden>
+          <div class="property-section"><div class="property-heading"><span class="mini-icon" id="object-icon">▤</span><div><strong id="object-type">ชั้นวางสินค้า</strong><small>แก้ไของค์ประกอบที่เลือก</small></div></div>
+            <label for="object-name">ชื่อ</label><input id="object-name" maxlength="40">
+            <div id="shelf-details" hidden><label for="shelf-code">รหัสชั้นวาง</label><input id="shelf-code" maxlength="24" placeholder="เช่น R-001"><label for="shelf-level-count">จำนวนชั้น</label><input id="shelf-level-count" type="number" min="1" max="8" step="1"><button class="button button-subtle" id="shelf-level-apply">ปรับจำนวนชั้น</button><p class="field-note">1–8 ชั้น รวมชั้นบนสุด</p></div>
+            <label for="object-style">รูปแบบ</label><select id="object-style"></select>
+            <label for="object-color">สี</label><div class="color-field"><input id="object-color" type="color"><span>เลือกสีขององค์ประกอบ</span></div>
+          </div>
+          <div class="property-section" id="floor-position"><div class="property-heading"><span class="mini-icon">⌖</span><div><strong>ตำแหน่งและทิศทาง</strong><small>ระบุตำแหน่งบนผัง</small></div></div>
+            <div class="field-row"><div><label for="object-x">แนวกว้าง</label><div class="input-unit"><input id="object-x" type="number" min="1"><span>ช่อง</span></div></div><div><label for="object-y">แนวลึก</label><div class="input-unit"><input id="object-y" type="number" min="1"><span>ช่อง</span></div></div></div>
+            <button class="button button-subtle" id="move-btn">ย้ายตำแหน่ง</button>
+            <button class="button button-subtle" id="rotate-btn">↻ &nbsp; หมุนทิศทาง</button>
+          </div>
+          <div class="property-section" id="floor-size"><div class="property-heading"><span class="mini-icon">▦</span><div><strong>ขนาดองค์ประกอบ</strong><small>ปรับพื้นที่ที่ใช้บนผัง</small></div></div>
+            <div class="field-row"><div><label for="object-width">ความกว้าง</label><div class="input-unit"><input id="object-width" type="number" min="1" max="3"><span>ช่อง</span></div></div><div><label for="object-depth">ความลึก</label><div class="input-unit"><input id="object-depth" type="number" min="1" max="3"><span>ช่อง</span></div></div></div>
+            <button class="button button-subtle" id="object-resize-btn">ปรับขนาดองค์ประกอบ</button>
+            <p class="field-note" id="object-size-note">ขนาด 1–3 ช่องต่อด้าน ต้องไม่ทับวัตถุอื่น</p>
+          </div>
+          <div class="property-section" id="product-details" hidden><div class="property-heading"><span class="mini-icon">▣</span><div><strong>รายละเอียดสินค้า</strong><small>ข้อมูลของกล่องนี้</small></div></div>
+            <label for="product-sku">SKU</label><input id="product-sku" maxlength="40" placeholder="เช่น BOX-001">
+            <label for="product-quantity">จำนวน</label><input id="product-quantity" type="number" min="0" max="999999999" step="1">
+            <label for="product-notes">หมายเหตุ</label><textarea id="product-notes" maxlength="300" rows="3" placeholder="รายละเอียดเพิ่มเติม"></textarea>
+            <label for="box-size">ขนาดกล่อง (กว้าง × ลึก)</label><select id="box-size"><option value="small">เล็ก (ใน 1 × 1)</option><option value="medium">มาตรฐาน (1 × 1)</option><option value="1x2">1 × 2</option><option value="1x3">1 × 3</option><option value="large">2 × 2</option><option value="3x3">3 × 3</option></select>
+            <label for="product-shelf">ตำแหน่งสินค้า</label><select id="product-shelf"></select>
+            <div class="field-row"><div><label for="product-level">ระดับชั้น</label><select id="product-level"><option value="0">ชั้น 1</option><option value="1">ชั้น 2</option><option value="2">ชั้น 3</option></select></div><div><label for="product-slot">ช่องบนชั้น</label><select id="product-slot"></select></div></div>
+            <label for="product-support">วางซ้อนบน</label><select id="product-support"><option value="">พื้นชั้นวาง</option></select>
+            <button class="button button-subtle" id="product-place-btn">จัดวางสินค้า</button>
+            <p class="field-note">เลือกกล่องรองรับเพื่อวางซ้อน ต้องรองรับเต็มและไม่ทะลุชั้นถัดไป (ชั้นบนสุดไม่มีเพดาน)</p>
+          </div>
+          <button class="button button-delete" id="delete-btn">⌫ &nbsp; ลบองค์ประกอบ</button>
+          <button class="back-link" id="deselect-btn">← กลับไปตั้งค่าโกดัง</button>
+        </div>
+        <div class="summary-card"><div><span>ภาพรวมพื้นที่</span><strong id="object-count">0</strong><small>องค์ประกอบ</small></div><div class="summary-art">▦</div></div>
+      </aside>
+    </div>
+    <footer><span>WAREHOUSE STUDIO <b>✳</b> ออกแบบพื้นที่ให้เป็นไปได้มากกว่า</span><span>สร้างพื้นที่ในแบบของคุณ</span></footer>
+  </main>
+  <div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
