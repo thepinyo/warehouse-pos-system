@@ -5,10 +5,16 @@
   const $ = id => document.getElementById(id);
   const svgNS = 'http://www.w3.org/2000/svg';
   let state;
+  let page = 'structure';
+  let cameraStream = null;
+  let scanFrame = null;
+  let cameraRequest = 0;
+  let movementTarget = null;
   let catalogEditingId = null;
   let catalogImageRemoved = false;
   let catalogFormVersion = 0;
   let selectedId = null;
+  let located = null;
   let tool = 'select';
   let toastTimer;
   let storageWarning = false;
@@ -118,6 +124,15 @@
     poly(parent, [at, bt, ct, dt], { fill: color, stroke: shade(color, .78), 'stroke-width': .45 });
     if (outlined) poly(parent, outlineHull([a, b, c, d, at, bt, ct, dt]), { class: 'object-outline' });
   }
+  function drawBox(group, item, box) {
+    if (!located || selectedId !== item.id || located.boxId !== item.id) {
+      cuboid(group, box.x1, box.y1, box.x2, box.y2, box.base, box.height, item.color, true);
+      return;
+    }
+    const corners = [];
+    for (const x of [box.x1, box.x2]) for (const y of [box.y1, box.y2]) for (const z of [box.base, box.base + box.height]) corners.push(project(x, y, z));
+    poly(group, outlineHull(corners), { class: 'object-outline', 'pointer-events': 'all' });
+  }
   function moveShelfContents(shelf) {
     state.objects.filter(object => object.shelfId === shelf.id).forEach(object => { object.x = shelf.x; object.y = shelf.y; });
   }
@@ -155,7 +170,7 @@
     const title = document.createElement('strong');
     title.textContent = item.type === 'shelf' ? `${M.shelfCode(item)} · ${item.name || 'ชั้นวางไม่มีชื่อ'}` : item.name || 'สินค้าไม่มีชื่อ';
     const sku = document.createElement('span');
-    sku.textContent = item.type === 'shelf' ? `ขนาด ${M.sizeOf(item).width} × ${M.sizeOf(item).depth} ช่อง · ${M.shelfPlacementLevels(item)} ระดับ` : `SKU: ${item.sku || '—'} · จำนวน: ${item.quantity ?? 0}`;
+    sku.textContent = item.type === 'shelf' ? `ขนาด ${M.sizeOf(item).width} × ${M.sizeOf(item).depth} ช่อง · ${M.shelfPlacementLevels(item)} ระดับ` : `SKU กล่อง: ${item.sku || '—'} · จำนวนเดิมของกล่อง: ${item.quantity ?? 0}`;
     const notes = document.createElement('span');
     notes.textContent = item.type === 'shelf' ? `กล่องบนชั้น ${state.objects.filter(box => box.shelfId === item.id).length} กล่อง` : item.notes || 'ไม่มีหมายเหตุ';
     tooltip.append(title, sku, notes);
@@ -218,9 +233,8 @@
         for (let row = 1; row < depth / M.shelfCellWidth; row++) line(group, project(x, y + row * M.shelfCellWidth, .21), project(xEnd, y + row * M.shelfCellWidth, .21), { stroke: '#ffffff', opacity: row % 4 ? '.42' : '.75', 'stroke-width': row % 4 ? '.35' : '.7', 'pointer-events': 'none' });
       }
     } else if (item.shelfId) {
-      const shelf = state.objects.find(object => object.id === item.shelfId);
       const box = M.placedBoxGeometry(state, item);
-      cuboid(group, box.x1, box.y1, box.x2, box.y2, box.base, box.height, item.color, true);
+      drawBox(group, item, box);
     } else if (item.type === 'shelf') {
       const { x1, y1, x2, y2, height, levels, step } = M.shelfGeometry(item);
       const grid = M.shelfGridGeometry(item);
@@ -249,7 +263,7 @@
       poly(group, [project(x1, y1, height), project(x2, y1, height), project(x2, y2, height), project(x2, y2), project(x1, y2), project(x1, y1)], { class: 'object-outline', 'pointer-events': 'none' });
     } else if (M.isFloorBox(item)) {
       const box = M.floorBoxGeometry(item);
-      cuboid(group, box.x1, box.y1, box.x2, box.y2, .2, box.height, item.color, true);
+      drawBox(group, item, { ...box, base: .2 });
     } else if (item.type === 'product') {
       const height = item.style === 'barrel' ? 54 : item.style === 'pallet' ? 35 : 47;
       cuboid(group, x + .08, y + .08, xEnd - .08, yEnd - .08, 0, 7, '#aa815d');
@@ -270,17 +284,19 @@
       const height = item.style === 'pillar' ? 100 : wall ? 73 : 40;
       cuboid(group, x1, y1, x2, y2, 0, height, item.color, true);
     }
-    const select = () => { selectedId = item.id; tool = 'select'; render(); };
+    const editable = () => page === 'structure' ? item.type !== 'product' : page === 'placement' && item.type === 'product';
+    const select = () => { if (!editable()) return; selectedId = item.id; tool = 'select'; render(); };
     let drag;
     group.addEventListener('pointerover', event => {
       event.stopPropagation();
+      if (located && located.boxId === selectedId && item.id !== selectedId) return;
       $('warehouse').querySelectorAll('.highlighted').forEach(element => element.classList.remove('highlighted'));
       group.classList.add('highlighted');
     });
     group.addEventListener('pointerout', event => {
       event.stopPropagation();
       $('warehouse').querySelectorAll('.highlighted').forEach(element => element.classList.remove('highlighted'));
-      const next = event.relatedTarget?.closest?.('.object') || $('warehouse').querySelector('.selected');
+      const next = located && located.boxId === selectedId ? $('warehouse').querySelector('.selected') : event.relatedTarget?.closest?.('.object') || $('warehouse').querySelector('.selected');
       if (next) next.classList.add('highlighted');
     });
     if (item.type === 'product' || item.type === 'shelf') {
@@ -297,6 +313,14 @@
     group.addEventListener('pointerdown', event => {
       if (event.button !== 0 || gestureActive) return;
       event.stopPropagation();
+      if (!editable() && !(page === 'placement' && tool === 'product' && item.type === 'shelf')) return;
+      if (item.id === located?.boxId) {
+        located.startedAt = performance.now() - 3000;
+        const overlay = $('location-highlight');
+        const body = overlay?.querySelector('.locate-body');
+        if (body) { body.classList.add('idle'); group.prepend(body); }
+        if (overlay) overlay.style.visibility = 'hidden';
+      }
       $('product-tooltip').hidden = true;
       const start = svgPoint(event);
       drag = { start, clientX: event.clientX, clientY: event.clientY, moved: false };
@@ -388,11 +412,12 @@
       drag = null;
       select();
     });
-    group.addEventListener('pointercancel', () => { drag = null; group.removeAttribute('transform'); group.classList.remove('dragging'); });
+    group.addEventListener('pointercancel', () => { drag = null; group.removeAttribute('transform'); group.classList.remove('dragging'); document.querySelectorAll('.snap-indicator').forEach(element => element.remove()); const overlay = $('location-highlight'); const body = group.querySelector('.locate-body'); if (overlay && body) overlay.prepend(body); if (overlay) overlay.style.visibility = ''; });
     group.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); select(); } });
     return group;
   }
   function place(x, y) {
+    if (page !== 'structure' && page !== 'placement') return;
     if (tool === 'select') {
       selectedId = null;
       render();
@@ -475,8 +500,8 @@
     text.textContent = visible;
     group.append(text);
     const activate = () => {
-      if (tool === 'product') addBoxToShelf(shelf);
-      else { selectedId = shelf.id; tool = 'select'; render(); }
+      if (page === 'placement' && tool === 'product') addBoxToShelf(shelf);
+      else if (page === 'structure') { selectedId = shelf.id; tool = 'select'; render(); }
     };
     group.addEventListener('click', activate);
     group.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); activate(); } });
@@ -540,12 +565,15 @@
     };
     state.objects.filter(item => item.type === 'floor').forEach(item => svg.append(drawObject(item)));
     state.objects.filter(item => !item.shelfId && item.type !== 'floor').sort((a, b) => cameraOrder(a) - cameraOrder(b)).forEach(item => svg.append(drawObject(item)));
+    drawLocatedBox(svg);
     svg.append(svgElement('g', { id: 'shelf-labels' }));
     drawShelfLabels();
+    updateLocationCard();
   }
   function render() {
     const item = state.objects.find(object => object.id === selectedId);
     if (!item) selectedId = null;
+    if (located && located.boxId !== selectedId) located = null;
     $('canvas-title').firstChild.textContent = `${state.name || 'โกดังไม่มีชื่อ'} `;
     $('canvas-subtitle').textContent = `มุมมอง ${document.querySelector(`[data-view="${viewMode}"]`).textContent} · ${state.width} × ${state.depth} ช่อง`;
     $('canvas-size').textContent = `${state.width} × ${state.depth} ช่อง`;
@@ -553,11 +581,11 @@
     $('warehouse-name').value = state.name;
     $('grid-width').value = state.width;
     $('grid-depth').value = state.depth;
-    $('warehouse-properties').hidden = Boolean(item);
+    $('warehouse-properties').hidden = Boolean(item) || page !== 'structure';
     $('object-properties').hidden = !item;
     $('product-tooltip').hidden = true;
-    $('properties-title').textContent = item ? 'แก้ไของค์ประกอบ' : 'ตั้งค่าโกดัง';
-    $('properties-description').textContent = item ? 'ปรับแต่งองค์ประกอบที่เลือกบนผัง' : 'ปรับแต่งพื้นที่ให้เหมาะกับการใช้งานของคุณ';
+    $('properties-title').textContent = item ? 'แก้ไของค์ประกอบ' : page === 'placement' ? 'จัดวางกล่องสินค้า' : 'ตั้งค่าโกดัง';
+    $('properties-description').textContent = item ? 'ปรับแต่งองค์ประกอบที่เลือกบนผัง' : page === 'placement' ? 'เลือกกล่องบนผังเพื่อจัดการสินค้า' : 'ปรับแต่งพื้นที่ให้เหมาะกับการใช้งานของคุณ';
     $('canvas-hint').textContent = tool === 'select' ? '↖  คลิกเพื่อแก้ไข · ลากเพื่อย้าย' : tool === 'product' ? '＋  คลิกพื้นหรือชั้นวางเพื่อเพิ่มสินค้า' : `＋  คลิกช่องว่างเพื่อวาง${M.styles[tool].label}`;
     document.querySelectorAll('.tool').forEach(button => { button.classList.toggle('active', button.dataset.tool === tool); button.setAttribute('aria-pressed', String(button.dataset.tool === tool)); });
     if (item) {
@@ -615,6 +643,7 @@
     }
     draw();
     renderCatalog();
+    renderReceiving();
   }
   function selected() { return state.objects.find(item => item.id === selectedId); }
   function renderBoxContents(box) {
@@ -626,13 +655,51 @@
     for (const id of ids) {
       const product = catalog.find(entry => entry.id === id);
       const row = document.createElement('div'); row.className = 'box-content-row';
-      const name = document.createElement('span'); name.textContent = `${product.icon} ${product.name}`;
+      const quantity = M.boxQuantity(box, id);
+      const name = document.createElement('span'); name.textContent = `${product.icon} ${product.name} · ${quantity === null ? 'รอนับจำนวน' : `${quantity} ชิ้น`}`;
       const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'box-remove'; remove.textContent = 'นำออก'; remove.setAttribute('aria-label', `นำ ${product.name} ออกจากกล่อง`);
+      const transfer = catalogButton('ย้าย', () => { form.hidden = !form.hidden; if (!form.hidden) destination.focus(); }, `ย้าย ${product.name} ไปกล่องอื่น`);
       remove.addEventListener('click', () => {
-        const objects = state.objects.map(item => item.id === box.id ? { ...item, productIds: item.productIds.filter(value => value !== id) } : item);
+        if (M.boxQuantity(box, id) !== 0) { notify('นับจำนวนและนำสินค้าออกจนเหลือ 0 ก่อนยกเลิกการเชื่อม'); return; }
+        const objects = state.objects.map(item => item.id === box.id ? { ...item, productIds: item.productIds.filter(value => value !== id), stock: (item.stock || []).filter(entry => entry.productId !== id) } : item);
         if (commitState({ ...state, objects })) notify('นำสินค้าออกจากกล่องแล้ว');
       });
-      row.append(name, remove); list.append(row);
+      row.append(name, transfer, remove); list.append(row);
+      const form = document.createElement('form'); form.className = 'transfer-form'; form.hidden = true; form.dataset.productId = id;
+      const source = document.createElement('p'); source.className = 'stock-hint'; source.textContent = `ต้นทาง: ${locationDescription(box)} · ${quantity === null ? 'รอนับจำนวน' : `คงเหลือ ${quantity} ชิ้น`}`;
+      const destinationLabel = document.createElement('label'); destinationLabel.textContent = 'กล่องปลายทาง';
+      const destination = document.createElement('select'); destination.required = true; destination.setAttribute('aria-label', `กล่องปลายทาง ${product.name}`);
+      const placeholder = document.createElement('option'); placeholder.value = ''; placeholder.textContent = 'เลือกกล่องปลายทาง';
+      destination.append(placeholder, ...state.objects.filter(item => M.isBox(item) && item.id !== box.id).map(item => {
+        const option = document.createElement('option'); option.value = item.id;
+        const balance = (item.productIds || []).includes(id) ? M.boxQuantity(item, id) : 0;
+        option.textContent = `${locationDescription(item)} · ${balance === null ? 'รอนับจำนวน' : `คงเหลือ ${balance} ชิ้น`}`;
+        return option;
+      }));
+      const quantityLabel = document.createElement('label'); quantityLabel.textContent = 'จำนวนที่ย้าย';
+      const amount = document.createElement('input'); amount.type = 'number'; amount.min = '1'; amount.max = '999999999'; amount.step = '1'; amount.required = true; amount.setAttribute('aria-label', `จำนวนที่ย้าย ${product.name}`);
+      const submit = document.createElement('button'); submit.type = 'submit'; submit.className = 'button button-subtle'; submit.textContent = 'ตรวจสอบและยืนยันการย้าย';
+      destinationLabel.append(destination); quantityLabel.append(amount); form.append(source, destinationLabel, quantityLabel, submit);
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        const target = state.objects.find(item => item.id === destination.value && M.isBox(item));
+        if (!target || !amount.value) { notify('เลือกกล่องปลายทางและระบุจำนวน'); return; }
+        const value = Number(amount.value), targetLocation = locationDescription(target);
+        const result = M.recordMovement(state, { type: 'transfer', boxId: box.id, destinationBoxId: target.id, productId: id, quantity: value, unitCents: 0, notes: '', photo: '', id: newId(), timestamp: new Date().toISOString(), location: locationDescription(box), destinationLocation: targetLocation });
+        if (result.error) { notify(result.error); return; }
+        if (!window.confirm(`ย้าย ${product.name} จำนวน ${value} ชิ้น\nจาก: ${locationDescription(box)}\nไป: ${targetLocation}\nยืนยันการย้ายสินค้าหรือไม่?`)) return;
+        if (commitState(result.state)) notify('ย้ายสินค้าและบันทึกยอดทั้งสองกล่องแล้ว');
+      });
+      list.append(form);
+      if (quantity === null) {
+        const controls = document.createElement('div'); controls.className = 'stock-control';
+        const input = document.createElement('input'); input.type = 'number'; input.min = '0'; input.max = '999999999'; input.step = '1'; input.placeholder = 'จำนวนที่นับ'; input.setAttribute('aria-label', `จำนวนเริ่มต้น ${product.name}`);
+        const button = catalogButton('บันทึกยอดนับ', () => {
+          if (input.value === '') { notify('ระบุจำนวนที่นับได้ รวมถึง 0 หากไม่มีสินค้า'); return; }
+          recordStock('count', box.id, id, Number(input.value), 0, '', '');
+        });
+        controls.append(input, button); list.append(controls);
+      }
     }
     const available = catalog.filter(product => !ids.includes(product.id));
     const options = available.map(product => {
@@ -653,12 +720,44 @@
     const area = state.objects.find(item => item.type === 'floor' && box.x >= item.x && box.y >= item.y && box.x < item.x + M.sizeOf(item).width && box.y < item.y + M.sizeOf(item).depth);
     return `${name} · ${area ? area.name : 'พื้นโกดัง'} · กว้าง ${box.x + 1}, ลึก ${box.y + 1}`;
   }
-  function selectLocation(box) {
-    if (viewMode !== 'isometric') document.querySelector('[data-view="isometric"]').click();
-    selectedId = box.id; tool = 'select'; setZoom(1); render();
-    $('canvas-area').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  function drawLocatedBox(svg) {
+    if (!located || selectedId !== located.boxId) return;
+    const item = state.objects.find(object => object.id === located.boxId && M.isBox(object));
+    if (!item) return;
+    const box = item.shelfId ? M.placedBoxGeometry(state, item) : { ...M.floorBoxGeometry(item), base: .2 };
+    if (!box) return;
+    const overlay = svgElement('g', { id: 'location-highlight', 'pointer-events': 'none', 'aria-hidden': 'true' });
+    const elapsed = Math.max(0, performance.now() - located.startedAt);
+    const body = svgElement('g', { class: `locate-body${elapsed >= 3000 ? ' idle' : ''}`, 'pointer-events': 'none' });
+    const [pivotX, pivotY] = project((box.x1 + box.x2) / 2, (box.y1 + box.y2) / 2, box.base);
+    body.style.transformOrigin = `${pivotX}px ${pivotY}px`;
+    body.style.animationDelay = `-${elapsed}ms`;
+    cuboid(body, box.x1, box.y1, box.x2, box.y2, box.base, box.height, item.color);
+    overlay.append(body);
+    const corners = [];
+    for (const x of [box.x1, box.x2]) for (const y of [box.y1, box.y2]) for (const z of [box.base, box.base + box.height]) corners.push(project(x, y, z));
+    const hull = outlineHull(corners);
+    const halo = poly(overlay, hull, { class: `locate-halo${elapsed >= 3000 ? ' idle' : ''}` });
+    halo.style.animationDelay = `-${elapsed}ms`;
+    poly(overlay, hull, { class: 'locate-outline' });
+    svg.append(overlay);
+  }
+  function updateLocationCard() {
+    const box = located && selectedId === located.boxId && state.objects.find(item => item.id === located.boxId && M.isBox(item));
+    $('location-card').hidden = !box;
+    if (!box) return;
+    const product = (state.catalog || []).find(item => item.id === located.productId && (box.productIds || []).includes(item.id));
+    const quantity = product ? M.boxQuantity(box, product.id) : null;
+    $('location-card-product').textContent = product ? `${product.icon} ${product.name} · ${quantity === null ? 'รอนับจำนวน' : `${quantity} ชิ้น`}` : 'ตำแหน่งกล่องสินค้า';
+    $('location-card-details').textContent = locationDescription(box);
+  }
+  function selectLocation(box, product) {
+    selectedId = box.id; located = { boxId: box.id, productId: product.id, startedAt: performance.now() };
+    tool = 'select'; setZoom(1); render();
+    $('location-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
     const element = [...$('warehouse').querySelectorAll('[data-id]')].find(node => node.dataset.id === box.id);
     if (element) element.focus({ preventScroll: true });
+    $('product-tooltip').hidden = true;
   }
   function catalogButton(text, handler, label = text) {
     const button = document.createElement('button');
@@ -682,7 +781,7 @@
       const content = document.createElement('div');
       const name = document.createElement('h3'); name.textContent = `${product.icon} ${product.name}`;
       const meta = document.createElement('div'); meta.className = 'catalog-meta';
-      meta.textContent = `SKU: ${product.sku || '—'} · ต้นทุน ฿${(product.costCents / 100).toFixed(2)} · ราคาขาย ฿${(product.priceCents / 100).toFixed(2)}`;
+        meta.textContent = `SKU: ${product.sku || '—'} · บาร์โค้ด: ${product.barcode || '—'} · ต้นทุน ฿${(product.costCents / 100).toFixed(2)} · ราคาขาย ฿${(product.priceCents / 100).toFixed(2)}`;
       content.append(name, meta);
       if (product.details) { const details = document.createElement('div'); details.className = 'catalog-meta'; details.textContent = product.details; content.append(details); }
       if (product.tags.length) { const tags = document.createElement('div'); tags.className = 'catalog-tags'; tags.textContent = product.tags.map(tag => `#${tag}`).join('  '); content.append(tags); }
@@ -695,8 +794,12 @@
       if (locations.length) {
         const list = document.createElement('div'); list.className = 'catalog-locations';
         for (const box of locations) {
-          const button = catalogButton(`⌖ ${locationDescription(box)}`, () => selectLocation(box));
+          const quantity = M.boxQuantity(box, product.id);
+          const button = catalogButton(`⌖ ${locationDescription(box)} · ${quantity === null ? 'รอนับจำนวน' : `${quantity} ชิ้น`}`, () => selectLocation(box, product));
           button.className = 'location-button'; list.append(button);
+          const transactions = document.createElement('div'); transactions.className = 'catalog-actions';
+          for (const [type, text] of [['purchase', 'ซื้อ / รับเข้า'], ['sale', 'ขาย'], ['issue', 'เบิกออก']]) transactions.append(catalogButton(text, () => openMovement(type, box, product)));
+          list.append(transactions);
         }
         content.append(list);
       }
@@ -710,6 +813,7 @@
     $('catalog-form-title').textContent = product ? 'แก้ไขสินค้า' : 'เพิ่มสินค้า';
     $('catalog-name').value = product?.name || '';
     $('catalog-sku').value = product?.sku || '';
+    $('catalog-barcode').value = product?.barcode || '';
     $('catalog-details').value = product?.details || '';
     $('catalog-cost').value = ((product?.costCents ?? 0) / 100).toFixed(2);
     $('catalog-price').value = ((product?.priceCents ?? 0) / 100).toFixed(2);
@@ -806,9 +910,10 @@
     if (!name || costCents === null || priceCents === null) { notify('ระบุชื่อและราคาที่ไม่ติดลบ โดยใช้ทศนิยมไม่เกิน 2 ตำแหน่ง'); return; }
     if (tags.length > 12 || tags.some(tag => tag.length > 40) || new Set(tags.map(tag => tag.toLocaleLowerCase())).size !== tags.length) { notify('แท็กต้องไม่ซ้ำกัน ยาวไม่เกิน 40 ตัวอักษร และมีไม่เกิน 12 แท็ก'); return; }
     const editingId = catalogEditingId, formVersion = catalogFormVersion;
-    const sku = $('catalog-sku').value.trim(), details = $('catalog-details').value.trim(), icon = $('catalog-icon').value;
+    const sku = $('catalog-sku').value.trim(), barcode = $('catalog-barcode').value.trim(), details = $('catalog-details').value.trim(), icon = $('catalog-icon').value;
     const existing = (state.catalog || []).find(product => product.id === editingId);
     if (editingId && !existing) { notify('ไม่พบสินค้าที่กำลังแก้ไข'); return; }
+    if (barcode && (state.catalog || []).some(product => product.id !== editingId && product.barcode === barcode)) { notify('บาร์โค้ดนี้มีอยู่ในแค็ตตาล็อกแล้ว'); return; }
     let image = catalogImageRemoved ? '' : existing?.image || '';
     const file = $('catalog-image').files[0];
     $('catalog-save').disabled = true;
@@ -819,7 +924,7 @@
       if (!id) {
         do { id = `${Date.now()}-${Math.random().toString(36).slice(2)}`; } while ((state.catalog || []).some(product => product.id === id));
       }
-      const product = { id, name, sku, details, costCents, priceCents, tags, icon, image };
+      const product = { id, name, sku, barcode, details, costCents, priceCents, tags, icon, image };
       if (!M.validCatalogProduct(product)) { notify('ข้อมูลสินค้าไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง'); return; }
       const catalog = editingId ? state.catalog.map(item => item.id === editingId ? product : item) : [...(state.catalog || []), product];
       if (commitState({ ...state, catalog })) {
@@ -832,9 +937,178 @@
   $('box-add-product').addEventListener('click', () => {
     const box = selected(), id = $('box-catalog-product').value;
     if (!box || !M.isBox(box) || !(state.catalog || []).some(product => product.id === id) || (box.productIds || []).includes(id)) { notify('ไม่สามารถเพิ่มสินค้านี้ลงกล่องได้'); return; }
-    const objects = state.objects.map(item => item.id === box.id ? { ...item, productIds: [...(item.productIds || []), id] } : item);
+    const objects = state.objects.map(item => item.id === box.id ? { ...item, productIds: [...(item.productIds || []), id], stock: [...(item.stock || []), { productId: id, quantity: 0 }] } : item);
     if (commitState({ ...state, objects })) notify('เพิ่มสินค้าลงกล่องแล้ว');
   });
+  const movementNames = { count: 'ยอดนับเริ่มต้น', purchase: 'ซื้อ / รับเข้า', sale: 'ขาย', issue: 'เบิกออก', transfer: 'ย้ายระหว่างกล่อง' };
+  const newId = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  function recordStock(type, boxId, productId, quantity, unitCents, notes, photo, sourceState = state) {
+    const box = sourceState.objects.find(item => item.id === boxId);
+    if (!box || !M.isBox(box)) { notify('ไม่พบกล่องเป้าหมาย'); return false; }
+    const result = M.recordMovement(sourceState, { type, boxId, productId, quantity, unitCents, notes, photo, id: newId(), timestamp: new Date().toISOString(), location: locationDescription(box) });
+    if (result.error) { notify(result.error); return false; }
+    if (!commitState(result.state)) return false;
+    notify('บันทึกรายการและยอดสินค้าแล้ว');
+    return true;
+  }
+  function openMovement(type, box, product) {
+    movementTarget = { type, boxId: box.id, productId: product.id };
+    $('movement-title').textContent = movementNames[type];
+    $('movement-target').textContent = `${product.name} · ${locationDescription(box)} · คงเหลือ ${M.boxQuantity(box, product.id) === null ? 'รอนับจำนวน' : M.boxQuantity(box, product.id)}`;
+    $('movement-quantity').value = '';
+    $('movement-price').value = ((type === 'purchase' ? product.costCents : type === 'sale' ? product.priceCents : 0) / 100).toFixed(2);
+    $('movement-notes').value = '';
+    $('movement-form').hidden = false;
+    $('movement-form').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    $('movement-quantity').focus({ preventScroll: true });
+  }
+  $('movement-cancel').addEventListener('click', () => { movementTarget = null; $('movement-form').hidden = true; });
+  $('movement-form').addEventListener('submit', event => {
+    event.preventDefault();
+    const cents = priceInCents($('movement-price').value), quantity = Number($('movement-quantity').value);
+    if (!movementTarget || cents === null || !$('movement-quantity').value) { notify('ระบุจำนวนและราคาที่ถูกต้อง'); return; }
+    if (recordStock(movementTarget.type, movementTarget.boxId, movementTarget.productId, quantity, cents, $('movement-notes').value.trim(), '')) {
+      movementTarget = null; $('movement-form').hidden = true;
+    }
+  });
+  function renderReceiving() {
+    const boxSelect = $('receive-box'), value = boxSelect.value;
+    const placeholder = document.createElement('option'); placeholder.value = ''; placeholder.textContent = 'เลือกกล่องเป้าหมาย';
+    const boxes = state.objects.filter(M.isBox).map(box => {
+      const option = document.createElement('option'); option.value = box.id; option.textContent = locationDescription(box); return option;
+    });
+    boxSelect.replaceChildren(placeholder, ...boxes);
+    boxSelect.value = boxes.some(option => option.value === value) ? value : '';
+    const history = $('movement-history'); history.replaceChildren();
+    if (!(state.movements || []).length) { const empty = document.createElement('p'); empty.className = 'catalog-empty'; empty.textContent = 'ยังไม่มีรายการเคลื่อนไหว'; history.append(empty); }
+    for (const entry of [...(state.movements || [])].reverse()) {
+      const row = document.createElement('div'); row.className = 'stock-line';
+      const title = document.createElement('strong'); title.textContent = `${movementNames[entry.type]} · ${entry.productName} · ${entry.quantity} ชิ้น`;
+      const details = document.createElement('div');
+      details.textContent = entry.type === 'transfer'
+        ? `${new Date(entry.timestamp).toLocaleString('th-TH')} · จาก ${entry.location} (${entry.before} → ${entry.after}) · ไป ${entry.destinationLocation} (${entry.destinationBefore} → ${entry.destinationAfter})`
+        : `${new Date(entry.timestamp).toLocaleString('th-TH')} · ${entry.location} · ${entry.before === null ? 'รอนับ' : entry.before} → ${entry.after} · ฿${(entry.unitCents / 100).toFixed(2)}/ชิ้น`;
+      row.append(title, details);
+      if (entry.notes) { const notes = document.createElement('div'); notes.textContent = entry.notes; row.append(notes); }
+      if (entry.photo) { const image = document.createElement('img'); image.src = entry.photo; image.alt = `รูปประกอบ ${entry.productName}`; row.append(image); }
+      history.append(row);
+    }
+  }
+  function matchBarcode() {
+    const barcode = $('receive-barcode').value.trim(), product = (state.catalog || []).find(item => item.barcode === barcode && barcode);
+    $('receive-new-fields').hidden = Boolean(product);
+    $('receive-match').textContent = product ? `พบสินค้า: ${product.name} (${product.sku || 'ไม่มี SKU'})` : barcode ? 'ไม่พบสินค้า: กรอกข้อมูลเพื่อสร้างรายการใหม่' : 'พิมพ์บาร์โค้ดเพื่อค้นหาสินค้า';
+    if (product) $('receive-cost').value = (product.costCents / 100).toFixed(2);
+  }
+  let receivingVersion = 0;
+  $('receive-barcode').addEventListener('input', matchBarcode);
+  $('receiving-form').addEventListener('input', () => { receivingVersion++; });
+  $('receiving-form').addEventListener('change', () => { receivingVersion++; });
+  $('receiving-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    const barcode = $('receive-barcode').value.trim(), boxId = $('receive-box').value, quantity = Number($('receive-quantity').value);
+    const cost = priceInCents($('receive-cost').value), sale = priceInCents($('receive-sale-price').value), notes = $('receive-notes').value.trim();
+    const productName = $('receive-name').value.trim(), sku = $('receive-sku').value.trim(), details = $('receive-details').value.trim();
+    const version = receivingVersion, file = $('receive-photo').files[0];
+    if (!barcode || !boxId || !$('receive-quantity').value || !Number.isSafeInteger(quantity) || quantity <= 0 || cost === null) { notify('ระบุบาร์โค้ด กล่อง จำนวนเต็มบวก และต้นทุนที่ถูกต้อง'); return; }
+    let product = (state.catalog || []).find(item => item.barcode === barcode);
+    if (!product && (!productName || sale === null)) { notify('ระบุชื่อและราคาขายสำหรับสินค้าใหม่'); return; }
+    $('receive-save').disabled = true;
+    try {
+      const photo = file ? await readCatalogImage(file) : '';
+      if (version !== receivingVersion || page !== 'receiving') { notify('ข้อมูลการรับเปลี่ยนไป กรุณาบันทึกอีกครั้ง'); return; }
+      product = (state.catalog || []).find(item => item.barcode === barcode);
+      let next = state;
+      if (!product) {
+        product = { id: newId(), name: productName, sku, barcode, details, costCents: cost, priceCents: sale, tags: [], icon: M.catalogIcons[0], image: '' };
+        if (!M.validCatalogProduct(product)) { notify('ข้อมูลสินค้าใหม่ไม่ถูกต้อง'); return; }
+        next = { ...state, catalog: [...(state.catalog || []), product] };
+      }
+      if (recordStock('purchase', boxId, product.id, quantity, cost, notes, photo, next)) {
+        $('receiving-form').reset(); receivingVersion++; matchBarcode(); renderReceiving();
+      }
+    } catch (error) { notify(error.message || 'ไม่สามารถอ่านรูปภาพได้'); }
+    finally { $('receive-save').disabled = false; }
+  });
+  function stopCamera() {
+    cameraRequest++;
+    if (scanFrame !== null) cancelAnimationFrame(scanFrame);
+    scanFrame = null;
+    if (cameraStream) cameraStream.getTracks().forEach(track => track.stop());
+    cameraStream = null; $('scan-video').srcObject = null; $('scan-video').hidden = true;
+    $('scan-start').hidden = false; $('scan-stop').hidden = true;
+  }
+  function setScannedBarcode(value) {
+    if (typeof value !== 'string' || !value.trim() || value.length > 80) {
+      $('scan-status').textContent = 'บาร์โค้ดไม่ถูกต้องหรือยาวเกิน 80 ตัวอักษร กรุณาตรวจสอบและพิมพ์เอง';
+      return;
+    }
+    $('receive-barcode').value = value;
+    $('receive-barcode').dispatchEvent(new Event('input', { bubbles: true }));
+    $('scan-status').textContent = `อ่านบาร์โค้ดแล้ว: ${$('receive-barcode').value}`;
+  }
+  $('scan-start').addEventListener('click', async () => {
+    if (!('BarcodeDetector' in window)) { $('scan-status').textContent = 'เบราว์เซอร์นี้ไม่รองรับการอ่านบาร์โค้ดจากกล้อง กรุณาพิมพ์บาร์โค้ด'; return; }
+    if (!navigator.mediaDevices?.getUserMedia) { $('scan-status').textContent = 'ไม่สามารถใช้กล้องได้ ตรวจสอบ HTTPS และสิทธิ์กล้อง หรือพิมพ์บาร์โค้ด'; return; }
+    stopCamera(); const request = cameraRequest;
+    try {
+      const detector = new BarcodeDetector();
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+      if (request !== cameraRequest || page !== 'receiving' || document.hidden) { stream.getTracks().forEach(track => track.stop()); return; }
+      cameraStream = stream; $('scan-video').srcObject = stream; $('scan-video').hidden = false;
+      $('scan-start').hidden = true; $('scan-stop').hidden = false;
+      await $('scan-video').play();
+      if (request !== cameraRequest) return;
+      $('scan-status').textContent = 'หันกล้องไปที่บาร์โค้ด';
+      const scan = async () => {
+        if (request !== cameraRequest || !cameraStream) return;
+        try {
+          const codes = await detector.detect($('scan-video'));
+          if (request !== cameraRequest) return;
+          const code = codes.find(item => item.rawValue)?.rawValue;
+          if (code) { stopCamera(); setScannedBarcode(code); return; }
+          scanFrame = requestAnimationFrame(scan);
+        } catch (error) { stopCamera(); $('scan-status').textContent = 'อ่านบาร์โค้ดจากกล้องไม่ได้ กรุณาพิมพ์หรือเลือกรูปรหัส'; }
+      };
+      scanFrame = requestAnimationFrame(scan);
+    } catch (error) {
+      stopCamera();
+      $('scan-status').textContent = error.name === 'NotAllowedError' ? 'ไม่ได้รับสิทธิ์ใช้กล้อง กรุณาอนุญาตหรือพิมพ์บาร์โค้ด' : 'เปิดกล้องไม่ได้ กรุณาตรวจสอบอุปกรณ์หรือพิมพ์บาร์โค้ด';
+    }
+  });
+  $('scan-stop').addEventListener('click', () => { stopCamera(); $('scan-status').textContent = 'หยุดกล้องแล้ว'; });
+  $('scan-image').addEventListener('change', async event => {
+    const file = event.target.files[0]; if (!file) return;
+    if (!('BarcodeDetector' in window) || !window.createImageBitmap) { $('scan-status').textContent = 'เบราว์เซอร์นี้ไม่รองรับการอ่านจากรูปรหัส กรุณาพิมพ์บาร์โค้ด'; event.target.value = ''; return; }
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) { $('scan-status').textContent = 'เลือกรูป PNG, JPEG หรือ WebP ขนาดไม่เกิน 5 MB'; event.target.value = ''; return; }
+    try {
+      const bitmap = await createImageBitmap(file);
+      try {
+        const codes = await new BarcodeDetector().detect(bitmap);
+        const code = codes.find(item => item.rawValue)?.rawValue;
+        if (code) setScannedBarcode(code); else $('scan-status').textContent = 'ไม่พบบาร์โค้ดในรูป กรุณาลองใหม่หรือพิมพ์เอง';
+      } finally { bitmap.close(); }
+    } catch (error) { $('scan-status').textContent = 'อ่านรูปรหัสไม่ได้ กรุณาลองใหม่หรือพิมพ์เอง'; }
+    event.target.value = '';
+  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && page === 'receiving') { stopCamera(); $('scan-status').textContent = 'หยุดกล้องเมื่อออกจากหน้า'; } });
+  function setPage(next) {
+    if (page === 'receiving' && next !== 'receiving') { stopCamera(); receivingVersion++; }
+    const keepLocated = page === 'search' && next === 'placement' && located?.boxId === selectedId;
+    page = next; if (!keepLocated) selectedId = null;
+    tool = 'select'; movementTarget = null; $('movement-form').hidden = true;
+    document.body.classList.toggle('page-search', page === 'search');
+    document.querySelector('.page-heading h1').textContent = { structure: 'ออกแบบโครงสร้างโกดัง', placement: 'จัดวางกล่องสินค้า', search: 'ค้นหาและจัดการสินค้า', receiving: 'รับสินค้าเข้าโกดัง' }[page];
+    document.querySelector('.page-heading p').textContent = { structure: 'ปรับพื้นที่ ชั้นวาง และองค์ประกอบโกดัง', placement: 'ย้ายกล่องและจัดการสินค้าภายใน', search: 'ค้นหาตำแหน่งและบันทึกซื้อ ขาย หรือเบิกสินค้า', receiving: 'รับสินค้าเข้ากล่องพร้อมรายละเอียดและรูปประกอบ' }[page];
+    document.querySelectorAll('[data-page]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.page === page)));
+    document.querySelector('.workspace').hidden = page === 'receiving';
+    document.querySelector('.catalog-panel').hidden = page !== 'search';
+    $('receiving-page').hidden = page !== 'receiving';
+    document.querySelectorAll('[data-tool]').forEach(button => { button.hidden = button.dataset.tool !== 'select' && (page === 'structure' ? button.dataset.tool === 'product' : button.dataset.tool !== 'product'); });
+    $('reset-btn').hidden = page !== 'structure';
+    matchBarcode(); render();
+  }
+  document.querySelectorAll('[data-page]').forEach(button => button.addEventListener('click', () => setPage(button.dataset.page)));
   function setZoom(value) {
     targetZoom = Math.max(.6, Math.min(2, value));
     $('zoom-label').textContent = `${Math.round(targetZoom * 100)}%`;
@@ -887,6 +1161,9 @@
     gesture = { distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), zoom: targetZoom, swipeX: (a.x + b.x) / 2 };
     $('product-tooltip').hidden = true;
     document.querySelectorAll('.object.dragging').forEach(element => { element.removeAttribute('transform'); element.classList.remove('dragging'); });
+    const overlay = $('location-highlight'), body = $('warehouse').querySelector('.object .locate-body');
+    if (overlay && body) overlay.prepend(body);
+    if (overlay) overlay.style.visibility = '';
     document.querySelectorAll('.snap-indicator').forEach(element => element.remove());
     for (const id of touches.keys()) canvasArea.setPointerCapture(id);
     event.preventDefault();
@@ -966,7 +1243,7 @@
     if (item.type === 'product' && !item.shelfId) {
       const valid = event.target.value === 'boxes' ? M.canPlaceBoxOnFloor(state, item.x, item.y, item.id, item.boxSize, item.legacySize) : M.canPlace(state, item.x, item.y, item.id, M.sizeOf(item).width, M.sizeOf(item).depth);
       if (!valid) { event.target.value = item.style; notify('รูปแบบใหม่ไม่พอดีกับตำแหน่งนี้ กรุณาย้ายก่อน'); return; }
-      if (event.target.value !== 'boxes') delete item.productIds;
+      if (event.target.value !== 'boxes') { delete item.productIds; delete item.stock; }
     }
     if (item.type === 'structure' && (item.style === 'pillar' || event.target.value === 'pillar')) {
       const toPillar = event.target.value === 'pillar', size = M.sizeOf(item);
@@ -1042,17 +1319,19 @@
   });
   $('delete-btn').addEventListener('click', () => {
     if (state.objects.some(item => item.shelfId === selectedId || item.stackOn === selectedId)) { notify('กรุณาย้ายหรือลบกล่องที่อยู่ด้านบนก่อน'); return; }
+    if ((selected().productIds || []).some(id => M.boxQuantity(selected(), id) !== 0)) { notify('กรุณานับและนำสินค้าออกจนเหลือ 0 ก่อนลบกล่อง'); return; }
     if (selected().productIds?.length && !window.confirm('ลบกล่องและตำแหน่งสินค้าที่เชื่อมอยู่หรือไม่? รายการสินค้าในแค็ตตาล็อกจะยังคงอยู่')) return;
     const objects = state.objects.filter(item => item.id !== selectedId);
     if (commitState({ ...state, objects })) { selectedId = null; render(); notify('ลบองค์ประกอบแล้ว'); }
   });
   $('deselect-btn').addEventListener('click', () => { selectedId = null; render(); });
   $('reset-btn').addEventListener('click', () => {
+    if (state.objects.some(item => (item.productIds || []).some(id => M.boxQuantity(item, id) !== 0))) { notify('กรุณานับและนำสินค้าออกจนเหลือ 0 ก่อนรีเซ็ตผัง'); return; }
     if (!window.confirm('แทนที่ผังปัจจุบันด้วยผังตัวอย่างหรือไม่? ตำแหน่งสินค้าที่เชื่อมกับกล่องจะถูกลบ แต่แค็ตตาล็อกสินค้าจะยังคงอยู่')) return;
-    const next = { ...M.sample(), catalog: state.catalog || [] };
+    const next = { ...M.sample(), catalog: state.catalog || [], movements: state.movements || [] };
     if (commitState(next)) { selectedId = null; tool = 'select'; render(); notify('คืนค่าผังตัวอย่างแล้ว'); }
   });
-  render();
+  setPage('structure');
   document.fonts.ready.then(() => drawShelfLabels());
   if (storageWarning) notify('ไม่สามารถอ่านผังที่บันทึกไว้ได้ กำลังแสดงผังตัวอย่าง');
 })();
