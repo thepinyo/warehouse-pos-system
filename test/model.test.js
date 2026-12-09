@@ -361,3 +361,86 @@ test('catalog validation rejects bad prices, images and orphaned or duplicate li
   box.productIds = ['p']; box.style = 'pallet';
   assert.equal(model.validState(state), false);
 });
+
+test('legacy links remain uncounted until explicitly initialized, then movements update balances atomically', () => {
+  const state = model.sample();
+  state.catalog = [{ id: 'p', name: 'สินค้า', sku: 'A', barcode: '12345', details: '', costCents: 0, priceCents: 100, tags: [], icon: '📦', image: '' }];
+  const box = state.objects.find(item => item.id === '7');
+  box.quantity = 99; box.productIds = ['p'];
+  assert.equal(model.boxQuantity(box, 'p'), null);
+  const base = { boxId: box.id, productId: 'p', unitCents: 100, notes: '', photo: '', timestamp: '2026-01-01T00:00:00.000Z', location: 'R-1', id: 'm1' };
+  assert.ok(model.recordMovement(state, { ...base, type: 'purchase', quantity: 3 }).error);
+  let result = model.recordMovement(state, { ...base, type: 'count', quantity: 4 });
+  assert.equal(model.boxQuantity(result.state.objects.find(item => item.id === box.id), 'p'), 4);
+  assert.equal(result.state.movements[0].before, null);
+  assert.equal(model.boxQuantity(box, 'p'), null);
+  assert.ok(model.recordMovement(result.state, { ...base, id: 'm2', type: 'count', quantity: 8 }).error);
+  result = model.recordMovement(result.state, { ...base, id: 'm2', type: 'purchase', quantity: 3 });
+  result = model.recordMovement(result.state, { ...base, id: 'm3', type: 'sale', quantity: 2 });
+  result = model.recordMovement(result.state, { ...base, id: 'm4', type: 'issue', quantity: 1 });
+  assert.equal(model.boxQuantity(result.state.objects.find(item => item.id === box.id), 'p'), 4);
+  assert.ok(model.recordMovement(result.state, { ...base, id: 'm5', type: 'sale', quantity: 5 }).error);
+  assert.ok(model.recordMovement(result.state, { ...base, id: 'm5', type: 'issue', quantity: 0 }).error);
+  assert.equal(result.state.movements.length, 4);
+  assert.equal(model.validState(model.migrateLayout(JSON.parse(JSON.stringify(result.state)))), true);
+  assert.deepEqual(model.searchCatalog(result.state, '12345').map(item => item.id), ['p']);
+});
+
+test('receiving into a new box starts at zero and validates quantities and barcodes', () => {
+  const state = model.sample();
+  state.catalog = [{ id: 'p', name: 'สินค้า', sku: '', barcode: '123', details: '', costCents: 0, priceCents: 0, tags: [], icon: '📦', image: '' }];
+  const base = { id: 'm', timestamp: '2026-01-01T00:00:00.000Z', boxId: '4', productId: 'p', type: 'purchase', quantity: 5, unitCents: 50, notes: '', photo: '', location: 'พื้น' };
+  const result = model.recordMovement(state, base);
+  assert.equal(model.boxQuantity(result.state.objects.find(item => item.id === '4'), 'p'), 5);
+  assert.equal(result.state.movements[0].before, 0);
+  assert.equal(model.validState(result.state), true);
+  assert.equal(model.validState({ ...state, catalog: [...state.catalog, { ...state.catalog[0], id: 'p2' }] }), false);
+  assert.ok(model.recordMovement(state, { ...base, quantity: -1 }).error);
+  assert.ok(model.recordMovement(state, { ...base, quantity: 1.5 }).error);
+});
+
+test('transfers conserve stock, preserve product metadata, and record both endpoints', () => {
+  const state = model.sample();
+  const product = { id: 'p', name: 'สินค้า', sku: 'A', details: '', costCents: 500, priceCents: 900, tags: ['ใหม่'], icon: '📦', image: '' };
+  state.catalog = [product];
+  const source = state.objects.find(item => item.id === '7'), destination = state.objects.find(item => item.id === '4');
+  source.productIds = ['p']; source.stock = [{ productId: 'p', quantity: 10 }];
+  const transfer = { type: 'transfer', id: 't1', timestamp: '2026-01-01T00:00:00.000Z', boxId: source.id, destinationBoxId: destination.id, productId: product.id, quantity: 4, unitCents: 0, notes: '', photo: '', location: 'ชั้น R-1', destinationLocation: 'พื้น' };
+  const first = model.recordMovement(state, transfer).state;
+  assert.equal(model.boxQuantity(source, 'p'), 10);
+  assert.equal(model.boxQuantity(first.objects.find(item => item.id === '7'), 'p'), 6);
+  assert.equal(model.boxQuantity(first.objects.find(item => item.id === '4'), 'p'), 4);
+  assert.deepEqual(first.catalog[0], product);
+  assert.equal(first.movements.length, 1);
+  assert.deepEqual([first.movements[0].before, first.movements[0].after, first.movements[0].destinationBefore, first.movements[0].destinationAfter], [10, 6, 0, 4]);
+  const second = model.recordMovement(first, { ...transfer, id: 't2', quantity: 6 }).state;
+  const newSource = second.objects.find(item => item.id === '7'), newDestination = second.objects.find(item => item.id === '4');
+  assert.equal(model.boxQuantity(newSource, 'p'), 0);
+  assert.equal(model.boxQuantity(newDestination, 'p'), 10);
+  assert.deepEqual(newDestination.productIds, ['p']);
+  assert.equal(newDestination.stock.filter(item => item.productId === 'p').length, 1);
+  assert.equal(second.movements.length, 2);
+  const loaded = model.migrateLayout(JSON.parse(JSON.stringify(second)));
+  assert.equal(model.validState(loaded), true);
+  assert.equal(loaded.movements[1].destinationBoxId, '4');
+  assert.equal(model.boxQuantity(loaded.objects.find(item => item.id === '4'), 'p'), 10);
+  const broken = structuredClone(loaded); broken.movements[1].destinationAfter++;
+  assert.equal(model.validState(broken), false);
+});
+
+test('transfers reject invalid, unknown, overflowing, and insufficient balances without changing state', () => {
+  const state = model.sample();
+  state.catalog = [{ id: 'p', name: 'สินค้า', sku: '', details: '', costCents: 0, priceCents: 0, tags: [], icon: '📦', image: '' }];
+  const source = state.objects.find(item => item.id === '7'), destination = state.objects.find(item => item.id === '4');
+  source.productIds = ['p']; source.stock = [{ productId: 'p', quantity: 5 }];
+  const base = { type: 'transfer', id: 't', timestamp: '2026-01-01T00:00:00.000Z', boxId: '7', destinationBoxId: '4', productId: 'p', quantity: 3, unitCents: 0, notes: '', photo: '', location: 'ชั้น', destinationLocation: 'พื้น' };
+  for (const change of [{ quantity: 0 }, { quantity: -1 }, { quantity: 1.5 }, { quantity: 6 }, { destinationBoxId: '7' }, { destinationBoxId: 'missing' }, { productId: 'missing' }]) assert.ok(model.recordMovement(state, { ...base, ...change }).error);
+  destination.productIds = ['p'];
+  assert.ok(model.recordMovement(state, base).error.includes('ปลายทาง'));
+  destination.stock = [{ productId: 'p', quantity: 999999999 }];
+  assert.ok(model.recordMovement(state, base).error);
+  delete source.stock;
+  assert.ok(model.recordMovement(state, base).error.includes('จำนวนเริ่มต้น'));
+  assert.equal(state.movements, undefined);
+  assert.equal(model.boxQuantity(destination, 'p'), 999999999);
+});

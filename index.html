@@ -19,6 +19,13 @@
       <div><div class="eyebrow">WAREHOUSE PLANNER <span>/</span> พื้นที่ทำงาน</div><h1>ออกแบบโกดังของคุณ <span>✦</span></h1><p>วางแผนพื้นที่ จัดวางชั้นวางและสินค้า ในมุมมองที่เข้าใจง่าย</p></div>
       <div class="saved-status" id="save-status"><span>●</span> บันทึกอัตโนมัติ</div>
     </div>
+    <nav class="page-nav" aria-label="หน้าการทำงาน">
+      <button type="button" data-page="structure" aria-pressed="true">▤ โครงสร้างโกดัง</button>
+      <button type="button" data-page="placement" aria-pressed="false">▣ จัดวางกล่องสินค้า</button>
+      <button type="button" data-page="search" aria-pressed="false">⌕ ค้นหาและเบิกสินค้า</button>
+      <button type="button" data-page="receiving" aria-pressed="false">⇩ รับสินค้าเข้า</button>
+    </nav>
+    <p class="prototype-note">ต้นแบบเก็บข้อมูลในเบราว์เซอร์นี้เท่านั้น · ซื้อ/ขาย/เบิกเป็นเพียงบันทึกสต็อก ไม่มีการชำระเงินจริง</p>
     <div class="workspace">
       <aside class="panel tools-panel">
         <div class="panel-heading"><div><div class="section-kicker">ELEMENTS</div><h2>องค์ประกอบ</h2></div><span class="count-badge">01</span></div>
@@ -36,6 +43,7 @@
       </aside>
       <section class="canvas-panel">
         <div class="canvas-header"><div><div class="section-kicker">YOUR WORKSPACE</div><h2 id="canvas-title">โกดังของฉัน <span>⌄</span></h2><p id="canvas-subtitle">มุมมอง Isometric · 8 × 8 ช่อง</p></div><div class="view-picker" role="group" aria-label="เลือกมุมมอง"><button type="button" data-view="isometric" aria-pressed="true">Isometric</button><button type="button" data-view="front" aria-pressed="false">ด้านหน้า</button><button type="button" data-view="side" aria-pressed="false">ด้านข้าง</button><button type="button" data-view="top" aria-pressed="false">ด้านบน</button></div></div>
+        <div id="location-card" class="location-card" role="status" aria-live="polite" hidden><span class="location-card-icon" aria-hidden="true">⌖</span><div><strong id="location-card-product"></strong><span id="location-card-details"></span></div></div>
         <div class="canvas-area" id="canvas-area">
           <div class="canvas-hint" id="canvas-hint"><span>↖</span> คลิกเพื่อแก้ไข · ลากเพื่อย้าย</div>
           <div class="camera-controls" role="group" aria-label="ควบคุมมุมมอง">
@@ -83,7 +91,7 @@
           </div>
           <div class="property-section" id="product-details" hidden><div class="property-heading"><span class="mini-icon">▣</span><div><strong>รายละเอียดสินค้า</strong><small>ข้อมูลของกล่องนี้</small></div></div>
             <label for="product-sku">SKU</label><input id="product-sku" maxlength="40" placeholder="เช่น BOX-001">
-            <label for="product-quantity">จำนวน</label><input id="product-quantity" type="number" min="0" max="999999999" step="1">
+            <label for="product-quantity">จำนวนเดิมของกล่อง (ไม่ใช่ยอดสินค้ารายตัว)</label><input id="product-quantity" type="number" min="0" max="999999999" step="1">
             <label for="product-notes">หมายเหตุ</label><textarea id="product-notes" maxlength="300" rows="3" placeholder="รายละเอียดเพิ่มเติม"></textarea>
             <label for="box-size">ขนาดกล่อง (กว้าง × ลึก)</label><select id="box-size"><option value="small">เล็ก (ใน 1 × 1)</option><option value="medium">มาตรฐาน (1 × 1)</option><option value="1x2">1 × 2</option><option value="1x3">1 × 3</option><option value="large">2 × 2</option><option value="3x3">3 × 3</option></select>
             <label for="product-shelf">ตำแหน่งสินค้า</label><select id="product-shelf"></select>
@@ -117,6 +125,7 @@
           <div class="catalog-form-heading"><strong id="catalog-form-title">เพิ่มสินค้า</strong><button type="button" class="back-link" id="catalog-cancel">ยกเลิก</button></div>
           <label for="catalog-name">ชื่อสินค้า *</label><input id="catalog-name" maxlength="80" required>
           <label for="catalog-sku">SKU</label><input id="catalog-sku" maxlength="40">
+          <label for="catalog-barcode">บาร์โค้ด</label><input id="catalog-barcode" maxlength="80">
           <label for="catalog-details">รายละเอียด</label><textarea id="catalog-details" maxlength="500" rows="3"></textarea>
           <div class="field-row"><div><label for="catalog-cost">ต้นทุน (บาท) *</label><input id="catalog-cost" type="number" min="0" max="999999999.99" step="0.01" required></div><div><label for="catalog-price">ราคาขาย (บาท) *</label><input id="catalog-price" type="number" min="0" max="999999999.99" step="0.01" required></div></div>
           <label for="catalog-tags">แท็ก (คั่นด้วยเครื่องหมายจุลภาค)</label><input id="catalog-tags" maxlength="491" placeholder="เช่น อาหาร, สินค้าใหม่">
@@ -125,6 +134,34 @@
           <div id="catalog-image-current" class="catalog-image-current" hidden><span>มีรูปสินค้าแล้ว</span><button type="button" class="back-link" id="catalog-image-remove">ลบรูป</button></div>
           <button type="submit" class="button catalog-submit" id="catalog-save">บันทึกสินค้า</button>
         </form>
+      </div>
+      <form id="movement-form" class="catalog-form movement-form" hidden>
+        <div class="catalog-form-heading"><strong id="movement-title">บันทึกสินค้า</strong><button type="button" class="back-link" id="movement-cancel">ยกเลิก</button></div>
+        <p id="movement-target" class="catalog-meta"></p>
+        <label for="movement-quantity">จำนวน *</label><input id="movement-quantity" type="number" min="1" max="999999999" step="1" required>
+        <label for="movement-price">ราคาต่อหน่วย (บาท)</label><input id="movement-price" type="number" min="0" max="999999999.99" step="0.01" required>
+        <label for="movement-notes">หมายเหตุ</label><textarea id="movement-notes" maxlength="500" rows="2"></textarea>
+        <button type="submit" class="button catalog-submit">บันทึกรายการ</button>
+      </form>
+    </section>
+    <section class="panel receiving-panel" id="receiving-page" hidden>
+      <div class="section-kicker">STOCK RECEIVING</div><h2>รับสินค้าเข้าโกดัง</h2>
+      <p class="panel-description">สแกนหรือพิมพ์บาร์โค้ด เลือกกล่องเป้าหมาย และบันทึกจำนวนกับต้นทุน</p>
+      <div class="receiving-layout">
+        <form id="receiving-form" class="catalog-form">
+          <label for="receive-barcode">บาร์โค้ด *</label><input id="receive-barcode" maxlength="80" required placeholder="พิมพ์หรือสแกนบาร์โค้ด">
+          <div class="catalog-actions"><button type="button" class="catalog-action" id="scan-start">เปิดกล้องสแกน</button><button type="button" class="catalog-action" id="scan-stop" hidden>หยุดกล้อง</button><label class="catalog-action file-button" for="scan-image">อ่านจากรูปรหัส</label><input id="scan-image" type="file" accept="image/png,image/jpeg,image/webp" hidden></div>
+          <p id="scan-status" class="field-note" role="status">พิมพ์บาร์โค้ดได้หากอุปกรณ์ไม่รองรับการสแกน</p>
+          <video id="scan-video" playsinline muted hidden></video>
+          <p id="receive-match" class="stock-hint">พิมพ์บาร์โค้ดเพื่อค้นหาสินค้า</p>
+          <div id="receive-new-fields"><label for="receive-name">ชื่อสินค้าใหม่ *</label><input id="receive-name" maxlength="80"><label for="receive-sku">SKU สินค้าใหม่</label><input id="receive-sku" maxlength="40"><label for="receive-details">รายละเอียดสินค้าใหม่</label><textarea id="receive-details" maxlength="500" rows="2"></textarea><label for="receive-sale-price">ราคาขายสินค้าใหม่ (บาท)</label><input id="receive-sale-price" type="number" min="0" max="999999999.99" step="0.01" value="0"></div>
+          <label for="receive-box">กล่องเป้าหมาย *</label><select id="receive-box" required></select>
+          <div class="field-row"><div><label for="receive-quantity">จำนวน *</label><input id="receive-quantity" type="number" min="1" max="999999999" step="1" required></div><div><label for="receive-cost">ต้นทุนต่อหน่วย (บาท) *</label><input id="receive-cost" type="number" min="0" max="999999999.99" step="0.01" value="0" required></div></div>
+          <label for="receive-notes">รายละเอียดการรับ</label><textarea id="receive-notes" maxlength="500" rows="3"></textarea>
+          <label for="receive-photo">รูปประกอบการรับ (ถ่ายภาพหรือเลือกไฟล์ สูงสุด 200 KB)</label><input id="receive-photo" type="file" accept="image/png,image/jpeg,image/webp" capture="environment">
+          <button type="submit" id="receive-save" class="button catalog-submit">บันทึกการรับสินค้า</button>
+        </form>
+        <div class="stock-history"><h3>ประวัติการเคลื่อนไหว</h3><p class="field-note">ยอดและรายการบันทึกพร้อมกันบนอุปกรณ์นี้</p><div id="movement-history"></div></div>
       </div>
     </section>
     <footer><span>WAREHOUSE STUDIO <b>✳</b> ออกแบบพื้นที่ให้เป็นไปได้มากกว่า</span><span>สร้างพื้นที่ในแบบของคุณ</span></footer>

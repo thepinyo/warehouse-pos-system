@@ -34,6 +34,7 @@
   const isFloorBox = item => item.type === 'product' && item.style === 'boxes' && !item.shelfId;
   const isBox = item => item.type === 'product' && item.style === 'boxes';
   const catalogIcons = ['📦', '🏷️', '🛒', '🥫', '🧴', '🔧', '👕', '💊'];
+  const validImage = image => typeof image === 'string' && image.length <= 300000 && (!image || /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(image));
   const validCatalogProduct = product => {
     if (!product || typeof product.id !== 'string' || !product.id ||
         typeof product.name !== 'string' || !product.name.trim() || product.name.length > 80 ||
@@ -45,17 +46,53 @@
         !Array.isArray(product.tags) || product.tags.length > 12 ||
         !product.tags.every(tag => typeof tag === 'string' && tag.trim() && tag.length <= 40) ||
         new Set(product.tags.map(tag => tag.toLocaleLowerCase())).size !== product.tags.length ||
-        typeof product.image !== 'string' || product.image.length > 300000) return false;
-    return !product.image || /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(product.image);
+        (product.barcode !== undefined && (typeof product.barcode !== 'string' || product.barcode.length > 80)) ||
+        !validImage(product.image)) return false;
+    return true;
   };
   const searchCatalog = (state, query) => {
     const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
     return (state.catalog || []).filter(product => {
-      const text = [product.name, product.sku, product.details, ...product.tags].join(' ').toLocaleLowerCase();
+      const text = [product.name, product.sku, product.barcode || '', product.details, ...product.tags].join(' ').toLocaleLowerCase();
       return terms.every(term => text.includes(term));
     });
   };
   const productLocations = (state, productId) => state.objects.filter(item => isBox(item) && item.productIds?.includes(productId));
+  const boxQuantity = (box, productId) => box.stock?.find(entry => entry.productId === productId)?.quantity ?? null;
+  const validQuantity = value => Number.isSafeInteger(value) && value >= 0 && value <= 999999999;
+  function recordMovement(state, movement) {
+    const { type, boxId, productId, quantity, unitCents, notes, photo, id, timestamp, location, destinationBoxId, destinationLocation } = movement;
+    const box = state.objects.find(item => item.id === boxId && isBox(item));
+    const product = (state.catalog || []).find(item => item.id === productId);
+    if (!box || !product) return { error: 'ไม่พบกล่องหรือสินค้า' };
+    if (!['count', 'purchase', 'sale', 'issue', 'transfer'].includes(type) || !validQuantity(quantity) || (type !== 'count' && quantity === 0)) return { error: 'จำนวนต้องเป็นจำนวนเต็มบวก' };
+    if (!Number.isSafeInteger(unitCents) || unitCents < 0 || unitCents > 99999999999 || typeof notes !== 'string' || notes.length > 500 || !validImage(photo) || typeof id !== 'string' || !id || typeof timestamp !== 'string' || !Number.isFinite(Date.parse(timestamp)) || typeof location !== 'string' || !location || location.length > 300) return { error: 'รายละเอียดรายการไม่ถูกต้อง' };
+    const linked = (box.productIds || []).includes(productId);
+    const before = linked ? boxQuantity(box, productId) : 0;
+    if (type !== 'count' && before === null) return { error: 'กรุณานับและกำหนดจำนวนเริ่มต้นของสินค้านี้ก่อน' };
+    if (type === 'count' && (!linked || before !== null)) return { error: 'กำหนดจำนวนเริ่มต้นได้เฉพาะสินค้าที่ยังรอนับ' };
+    if ((state.movements || []).some(entry => entry.id === id)) return { error: 'รายการนี้ถูกบันทึกแล้ว' };
+    if (type === 'transfer') {
+      const destination = state.objects.find(item => item.id === destinationBoxId && isBox(item));
+      if (!linked || !destination) return { error: 'ไม่พบสินค้าต้นทางหรือกล่องปลายทาง' };
+      if (destination.id === box.id) return { error: 'กล่องต้นทางและปลายทางต้องต่างกัน' };
+      if (typeof destinationLocation !== 'string' || !destinationLocation || destinationLocation.length > 300) return { error: 'ตำแหน่งปลายทางไม่ถูกต้อง' };
+      const destinationLinked = (destination.productIds || []).includes(productId);
+      const destinationBefore = destinationLinked ? boxQuantity(destination, productId) : 0;
+      if (destinationBefore === null) return { error: 'กรุณานับและกำหนดจำนวนเริ่มต้นในกล่องปลายทางก่อนย้าย' };
+      const after = before - quantity, destinationAfter = destinationBefore + quantity;
+      if (!validQuantity(after)) return { error: 'สินค้าในกล่องต้นทางไม่เพียงพอ' };
+      if (!validQuantity(destinationAfter)) return { error: 'จำนวนในกล่องปลายทางเกินขอบเขตที่รองรับ' };
+      const updateBox = (item, value) => ({ ...item, productIds: (item.productIds || []).includes(productId) ? item.productIds : [...(item.productIds || []), productId], stock: [...(item.stock || []).filter(entry => entry.productId !== productId), { productId, quantity: value }] });
+      const log = { id, type, timestamp, boxId, productId, productName: product.name, boxName: box.name, location, quantity, before, after, unitCents, notes, photo, destinationBoxId: destination.id, destinationBoxName: destination.name, destinationLocation, destinationBefore, destinationAfter };
+      return { state: { ...state, objects: state.objects.map(item => item.id === boxId ? updateBox(item, after) : item.id === destination.id ? updateBox(item, destinationAfter) : item), movements: [...(state.movements || []), log] } };
+    }
+    const after = type === 'count' ? quantity : type === 'purchase' ? before + quantity : before - quantity;
+    if (!validQuantity(after)) return { error: after < 0 ? 'สินค้าในกล่องไม่เพียงพอ' : 'จำนวนเกินขอบเขตที่รองรับ' };
+    const updated = { ...box, productIds: linked ? box.productIds : [...(box.productIds || []), productId], stock: [...(box.stock || []).filter(entry => entry.productId !== productId), { productId, quantity: after }] };
+    const log = { id, type, timestamp, boxId, productId, productName: product.name, boxName: box.name, location, quantity, before, after, unitCents, notes, photo };
+    return { state: { ...state, objects: state.objects.map(item => item.id === boxId ? updated : item), movements: [...(state.movements || []), log] } };
+  }
   const floorFootprint = item => {
     if (!isFloorBox(item)) return sizeOf(item);
     const [width, depth] = boxDimensions(item.boxSize, item.legacySize);
@@ -205,9 +242,21 @@
     if (!state || state.gridVersion !== 3 || typeof state.name !== 'string' || state.name.length > 40 || !Array.isArray(state.objects) || !canResize(state, state.width, state.depth)) return false;
     if (state.catalog !== undefined && !Array.isArray(state.catalog)) return false;
     const catalogIds = new Set();
+    const barcodes = new Set();
     for (const product of state.catalog || []) {
       if (!validCatalogProduct(product) || catalogIds.has(product.id)) return false;
       catalogIds.add(product.id);
+      if (product.barcode) {
+        if (barcodes.has(product.barcode)) return false;
+        barcodes.add(product.barcode);
+      }
+    }
+    if (state.movements !== undefined && !Array.isArray(state.movements)) return false;
+    const movementIds = new Set();
+    for (const entry of state.movements || []) {
+      if (!entry || typeof entry.id !== 'string' || !entry.id || movementIds.has(entry.id) || !['count', 'purchase', 'sale', 'issue', 'transfer'].includes(entry.type) || typeof entry.timestamp !== 'string' || !Number.isFinite(Date.parse(entry.timestamp)) || !['boxId', 'productId', 'productName', 'boxName', 'location'].every(key => typeof entry[key] === 'string' && entry[key].length <= 300) || !validQuantity(entry.quantity) || (entry.type !== 'count' && entry.quantity === 0) || !(entry.before === null || validQuantity(entry.before)) || !validQuantity(entry.after) || !Number.isSafeInteger(entry.unitCents) || entry.unitCents < 0 || entry.unitCents > 99999999999 || typeof entry.notes !== 'string' || entry.notes.length > 500 || !validImage(entry.photo)) return false;
+      if (entry.type === 'transfer' && (typeof entry.destinationBoxId !== 'string' || !entry.destinationBoxId || entry.destinationBoxId === entry.boxId || typeof entry.destinationBoxName !== 'string' || entry.destinationBoxName.length > 300 || typeof entry.destinationLocation !== 'string' || !entry.destinationLocation || entry.destinationLocation.length > 300 || !validQuantity(entry.before) || !validQuantity(entry.destinationBefore) || !validQuantity(entry.destinationAfter) || entry.after !== entry.before - entry.quantity || entry.destinationAfter !== entry.destinationBefore + entry.quantity)) return false;
+      movementIds.add(entry.id);
     }
     const ids = new Set(), codes = new Set();
     return state.objects.every(item => {
@@ -226,6 +275,7 @@
       }
       if (item.type === 'product' && ((item.sku !== undefined && (typeof item.sku !== 'string' || item.sku.length > 40)) || (item.notes !== undefined && (typeof item.notes !== 'string' || item.notes.length > 300)) || (item.quantity !== undefined && (!Number.isSafeInteger(item.quantity) || item.quantity < 0)) || (item.legacySize !== undefined && typeof item.legacySize !== 'boolean') || (item.boxSize !== undefined && !['small', 'medium', '1x2', '1x3', 'large', '3x3'].includes(item.boxSize)))) return false;
       if (item.productIds !== undefined && (!isBox(item) || !Array.isArray(item.productIds) || new Set(item.productIds).size !== item.productIds.length || !item.productIds.every(id => typeof id === 'string' && catalogIds.has(id)))) return false;
+      if (item.stock !== undefined && (!isBox(item) || !Array.isArray(item.stock) || new Set(item.stock.map(entry => entry?.productId)).size !== item.stock.length || !item.stock.every(entry => entry && item.productIds?.includes(entry.productId) && validQuantity(entry.quantity)))) return false;
       if (item.shelfId) {
         const shelf = state.objects.find(object => object.id === item.shelfId && object.type === 'shelf');
         if (item.type !== 'product' || item.style !== 'boxes' || !shelf || item.x !== shelf.x || item.y !== shelf.y || (item.legacySize !== undefined && typeof item.legacySize !== 'boolean') || (item.stackOn !== undefined && typeof item.stackOn !== 'string') || !canPlaceOnShelf(state, item.shelfId, item.level, item.slot, item.id, item.boxSize, item.legacySize, item.stackOn)) return false;
@@ -237,5 +287,5 @@
       return true;
     });
   }
-  return { styles, sample, inBounds, occupied, canPlace, canPlaceFloor, canPlaceFine, canPlaceBoxOnFloor, canResize, validState, validCatalogProduct, searchCatalog, productLocations, catalogIcons, sizeOf, floorFootprint, floorBoxGeometry, isFloorBox, isBox, isPillar, shelfCode, shelfLevels, shelfPlacementLevels, shelfGeometry, shelfCellWidth, shelfRowCount, shelfColumnCount, shelfSlotCount, shelfGridGeometry, shelfSlotBounds, shelfSlots, boxGeometry, placedBoxGeometry, canPlaceOnShelf, firstShelfSlot, canResizeShelf, migrateLayout, maxGridRows };
+  return { styles, sample, inBounds, occupied, canPlace, canPlaceFloor, canPlaceFine, canPlaceBoxOnFloor, canResize, validState, validCatalogProduct, searchCatalog, productLocations, boxQuantity, recordMovement, catalogIcons, sizeOf, floorFootprint, floorBoxGeometry, isFloorBox, isBox, isPillar, shelfCode, shelfLevels, shelfPlacementLevels, shelfGeometry, shelfCellWidth, shelfRowCount, shelfColumnCount, shelfSlotCount, shelfGridGeometry, shelfSlotBounds, shelfSlots, boxGeometry, placedBoxGeometry, canPlaceOnShelf, firstShelfSlot, canResizeShelf, migrateLayout, maxGridRows };
 });
