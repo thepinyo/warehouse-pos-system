@@ -92,12 +92,41 @@
             <button class="button button-subtle" id="product-place-btn">จัดวางสินค้า</button>
             <p class="field-note">เลือกกล่องรองรับเพื่อวางซ้อน ต้องรองรับเต็มและไม่ทะลุชั้นถัดไป (ชั้นบนสุดไม่มีเพดาน)</p>
           </div>
+          <div class="property-section" id="box-contents" hidden>
+            <div class="property-heading"><span class="mini-icon">▣</span><div><strong>สินค้าในกล่อง</strong><small>เชื่อมสินค้าได้หลายรายการ</small></div></div>
+            <div id="box-contents-list"></div>
+            <label for="box-catalog-product">เพิ่มสินค้าจากแค็ตตาล็อก</label><select id="box-catalog-product"></select>
+            <button type="button" class="button button-subtle" id="box-add-product">เพิ่มลงกล่อง</button>
+            <p class="field-note">จัดการรายการสินค้าได้ที่แค็ตตาล็อกด้านล่าง</p>
+          </div>
           <button class="button button-delete" id="delete-btn">⌫ &nbsp; ลบองค์ประกอบ</button>
           <button class="back-link" id="deselect-btn">← กลับไปตั้งค่าโกดัง</button>
         </div>
         <div class="summary-card"><div><span>ภาพรวมพื้นที่</span><strong id="object-count">0</strong><small>องค์ประกอบ</small></div><div class="summary-art">▦</div></div>
       </aside>
     </div>
+    <section class="panel catalog-panel" aria-labelledby="catalog-title">
+      <div class="catalog-header"><div><div class="section-kicker">PRODUCT CATALOG</div><h2 id="catalog-title">แค็ตตาล็อกสินค้า</h2><p class="panel-description">ค้นหาสินค้าและตำแหน่งในโกดัง หรือจัดการข้อมูลสินค้า</p></div><button type="button" class="button catalog-new" id="catalog-new">＋ เพิ่มสินค้า</button></div>
+      <div class="catalog-layout">
+        <div>
+          <label for="catalog-search">ค้นหาชื่อ SKU รายละเอียด หรือแท็ก</label>
+          <input id="catalog-search" type="search" placeholder="ค้นหาสินค้า...">
+          <div id="catalog-results" class="catalog-results" aria-live="polite"></div>
+        </div>
+        <form id="catalog-form" class="catalog-form" hidden>
+          <div class="catalog-form-heading"><strong id="catalog-form-title">เพิ่มสินค้า</strong><button type="button" class="back-link" id="catalog-cancel">ยกเลิก</button></div>
+          <label for="catalog-name">ชื่อสินค้า *</label><input id="catalog-name" maxlength="80" required>
+          <label for="catalog-sku">SKU</label><input id="catalog-sku" maxlength="40">
+          <label for="catalog-details">รายละเอียด</label><textarea id="catalog-details" maxlength="500" rows="3"></textarea>
+          <div class="field-row"><div><label for="catalog-cost">ต้นทุน (บาท) *</label><input id="catalog-cost" type="number" min="0" max="999999999.99" step="0.01" required></div><div><label for="catalog-price">ราคาขาย (บาท) *</label><input id="catalog-price" type="number" min="0" max="999999999.99" step="0.01" required></div></div>
+          <label for="catalog-tags">แท็ก (คั่นด้วยเครื่องหมายจุลภาค)</label><input id="catalog-tags" maxlength="491" placeholder="เช่น อาหาร, สินค้าใหม่">
+          <label for="catalog-icon">ไอคอน</label><select id="catalog-icon"></select>
+          <label for="catalog-image">รูปสินค้า (PNG, JPEG, WebP สูงสุด 200 KB)</label><input id="catalog-image" type="file" accept="image/png,image/jpeg,image/webp">
+          <div id="catalog-image-current" class="catalog-image-current" hidden><span>มีรูปสินค้าแล้ว</span><button type="button" class="back-link" id="catalog-image-remove">ลบรูป</button></div>
+          <button type="submit" class="button catalog-submit" id="catalog-save">บันทึกสินค้า</button>
+        </form>
+      </div>
+    </section>
     <footer><span>WAREHOUSE STUDIO <b>✳</b> ออกแบบพื้นที่ให้เป็นไปได้มากกว่า</span><span>สร้างพื้นที่ในแบบของคุณ</span></footer>
   </main>
   <div id="toast" role="status" aria-live="polite"></div>
