@@ -323,3 +323,41 @@ test('older layouts with tall stacks retain their spacing and survive save and l
   assert.equal(model.validState(loaded), true);
   assert.equal(model.placedBoxGeometry(loaded, loaded.objects.find(item => item.id === 'legacy-top')).base, 17);
 });
+
+test('catalog products are searchable and their boxes retain locations across serialization', () => {
+  const state = model.sample();
+  const product = { id: 'p1', name: 'น้ำดื่ม', sku: 'DRINK-01', details: 'ขวดเล็ก', costCents: 500, priceCents: 1250, tags: ['เครื่องดื่ม', 'เย็น'], icon: '📦', image: '' };
+  const second = { ...product, id: 'p2', name: 'ขนม', sku: 'SNACK-01', details: 'ถุงใหญ่', tags: ['อาหาร'] };
+  state.catalog = [product, second];
+  state.objects.find(item => item.id === '7').productIds = ['p1', 'p2'];
+  state.objects.find(item => item.id === '4').productIds = ['p1'];
+  assert.equal(model.validState(state), true);
+  for (const query of ['น้ำดื่ม', 'drink-01', 'ขวดเล็ก', 'เย็น', 'drink เย็น']) assert.deepEqual(model.searchCatalog(state, query).map(item => item.id), ['p1']);
+  assert.deepEqual(model.productLocations(state, 'p1').map(box => box.id), ['4', '7']);
+  assert.deepEqual(model.productLocations(state, 'p2').map(box => box.id), ['7']);
+  const saved = model.migrateLayout(JSON.parse(JSON.stringify(state)));
+  assert.equal(model.validState(saved), true);
+  saved.objects.find(item => item.id === '7').productIds = ['p2'];
+  assert.deepEqual(model.productLocations(saved, 'p1').map(box => box.id), ['4']);
+  assert.equal(model.validState({ ...saved, catalog: [second] }), false);
+  assert.equal(model.validState(model.migrateLayout(model.sample())), true);
+});
+
+test('catalog validation rejects bad prices, images and orphaned or duplicate links', () => {
+  const state = model.sample();
+  const product = { id: 'p', name: 'สินค้า', sku: '', details: '', costCents: 0, priceCents: 1, tags: ['ใหม่'], icon: '📦', image: '' };
+  state.catalog = [product];
+  const box = state.objects.find(item => item.id === '4');
+  box.productIds = ['p'];
+  assert.equal(model.validState(state), true);
+  for (const change of [{ costCents: -1 }, { priceCents: 0.1 }, { priceCents: Infinity }, { name: ' ' }, { image: 'https://example.com/image.png' }, { image: 'data:image/svg+xml;base64,AAAA' }, { tags: ['ใหม่', 'ใหม่'] }]) {
+    assert.equal(model.validCatalogProduct({ ...product, ...change }), false);
+  }
+  assert.equal(model.validCatalogProduct({ ...product, image: 'data:image/png;base64,AAAA' }), true);
+  box.productIds = ['p', 'p'];
+  assert.equal(model.validState(state), false);
+  box.productIds = ['missing'];
+  assert.equal(model.validState(state), false);
+  box.productIds = ['p']; box.style = 'pallet';
+  assert.equal(model.validState(state), false);
+});
