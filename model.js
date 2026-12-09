@@ -32,6 +32,30 @@
   const sizeOf = item => ({ width: item.width ?? (isPillar(item) ? .25 : 1), depth: item.depth ?? (isPillar(item) ? .25 : 1) });
   const shelfCode = item => item.code || `R-${item.id}`;
   const isFloorBox = item => item.type === 'product' && item.style === 'boxes' && !item.shelfId;
+  const isBox = item => item.type === 'product' && item.style === 'boxes';
+  const catalogIcons = ['📦', '🏷️', '🛒', '🥫', '🧴', '🔧', '👕', '💊'];
+  const validCatalogProduct = product => {
+    if (!product || typeof product.id !== 'string' || !product.id ||
+        typeof product.name !== 'string' || !product.name.trim() || product.name.length > 80 ||
+        typeof product.sku !== 'string' || product.sku.length > 40 ||
+        typeof product.details !== 'string' || product.details.length > 500 ||
+        !catalogIcons.includes(product.icon) ||
+        !Number.isSafeInteger(product.costCents) || product.costCents < 0 || product.costCents > 99999999999 ||
+        !Number.isSafeInteger(product.priceCents) || product.priceCents < 0 || product.priceCents > 99999999999 ||
+        !Array.isArray(product.tags) || product.tags.length > 12 ||
+        !product.tags.every(tag => typeof tag === 'string' && tag.trim() && tag.length <= 40) ||
+        new Set(product.tags.map(tag => tag.toLocaleLowerCase())).size !== product.tags.length ||
+        typeof product.image !== 'string' || product.image.length > 300000) return false;
+    return !product.image || /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(product.image);
+  };
+  const searchCatalog = (state, query) => {
+    const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+    return (state.catalog || []).filter(product => {
+      const text = [product.name, product.sku, product.details, ...product.tags].join(' ').toLocaleLowerCase();
+      return terms.every(term => text.includes(term));
+    });
+  };
+  const productLocations = (state, productId) => state.objects.filter(item => isBox(item) && item.productIds?.includes(productId));
   const floorFootprint = item => {
     if (!isFloorBox(item)) return sizeOf(item);
     const [width, depth] = boxDimensions(item.boxSize, item.legacySize);
@@ -179,6 +203,12 @@
   }
   function validState(state) {
     if (!state || state.gridVersion !== 3 || typeof state.name !== 'string' || state.name.length > 40 || !Array.isArray(state.objects) || !canResize(state, state.width, state.depth)) return false;
+    if (state.catalog !== undefined && !Array.isArray(state.catalog)) return false;
+    const catalogIds = new Set();
+    for (const product of state.catalog || []) {
+      if (!validCatalogProduct(product) || catalogIds.has(product.id)) return false;
+      catalogIds.add(product.id);
+    }
     const ids = new Set(), codes = new Set();
     return state.objects.every(item => {
       if (!item || typeof item.id !== 'string' || !item.id || ids.has(item.id) || !Object.hasOwn(styles, item.type) || !Object.hasOwn(styles[item.type].variants, item.style) || typeof item.name !== 'string' || item.name.length > 40 || !/^#[0-9a-f]{6}$/i.test(item.color) || (!isFloorBox(item) && !isPillar(item) && !inBounds(state, item.x, item.y)) || ![0, 1].includes(item.rotation)) return false;
@@ -195,6 +225,7 @@
         codes.add(code);
       }
       if (item.type === 'product' && ((item.sku !== undefined && (typeof item.sku !== 'string' || item.sku.length > 40)) || (item.notes !== undefined && (typeof item.notes !== 'string' || item.notes.length > 300)) || (item.quantity !== undefined && (!Number.isSafeInteger(item.quantity) || item.quantity < 0)) || (item.legacySize !== undefined && typeof item.legacySize !== 'boolean') || (item.boxSize !== undefined && !['small', 'medium', '1x2', '1x3', 'large', '3x3'].includes(item.boxSize)))) return false;
+      if (item.productIds !== undefined && (!isBox(item) || !Array.isArray(item.productIds) || new Set(item.productIds).size !== item.productIds.length || !item.productIds.every(id => typeof id === 'string' && catalogIds.has(id)))) return false;
       if (item.shelfId) {
         const shelf = state.objects.find(object => object.id === item.shelfId && object.type === 'shelf');
         if (item.type !== 'product' || item.style !== 'boxes' || !shelf || item.x !== shelf.x || item.y !== shelf.y || (item.legacySize !== undefined && typeof item.legacySize !== 'boolean') || (item.stackOn !== undefined && typeof item.stackOn !== 'string') || !canPlaceOnShelf(state, item.shelfId, item.level, item.slot, item.id, item.boxSize, item.legacySize, item.stackOn)) return false;
@@ -206,5 +237,5 @@
       return true;
     });
   }
-  return { styles, sample, inBounds, occupied, canPlace, canPlaceFloor, canPlaceFine, canPlaceBoxOnFloor, canResize, validState, sizeOf, floorFootprint, floorBoxGeometry, isFloorBox, isPillar, shelfCode, shelfLevels, shelfPlacementLevels, shelfGeometry, shelfCellWidth, shelfRowCount, shelfColumnCount, shelfSlotCount, shelfGridGeometry, shelfSlotBounds, shelfSlots, boxGeometry, placedBoxGeometry, canPlaceOnShelf, firstShelfSlot, canResizeShelf, migrateLayout, maxGridRows };
+  return { styles, sample, inBounds, occupied, canPlace, canPlaceFloor, canPlaceFine, canPlaceBoxOnFloor, canResize, validState, validCatalogProduct, searchCatalog, productLocations, catalogIcons, sizeOf, floorFootprint, floorBoxGeometry, isFloorBox, isBox, isPillar, shelfCode, shelfLevels, shelfPlacementLevels, shelfGeometry, shelfCellWidth, shelfRowCount, shelfColumnCount, shelfSlotCount, shelfGridGeometry, shelfSlotBounds, shelfSlots, boxGeometry, placedBoxGeometry, canPlaceOnShelf, firstShelfSlot, canResizeShelf, migrateLayout, maxGridRows };
 });
