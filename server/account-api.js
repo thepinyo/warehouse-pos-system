@@ -97,7 +97,7 @@ function createHandler(config, rpc = database(config), lineApi = line) {
         const session = token(), csrf = token();
         const action = config.bootstrapSubject && same(identity.subject, config.bootstrapSubject) ? 'bootstrap_session' : 'session_create';
         await rpc(action, { subject: identity.subject, name: identity.name, token_hash: hash(session), csrf_hash: hash(csrf) });
-        return redirect(`${config.origin}/account.html`, [
+        return redirect(`${config.origin}/`, [
           cookie(cookieNames.transaction, '', 0), cookie(cookieNames.session, session, 43200),
           cookie(cookieNames.csrf, csrf, 43200, false)
         ]);

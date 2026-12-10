@@ -58,9 +58,9 @@ async function main() {
   await rpc('warehouse_commit', { ...warehouseData, role: 'owner', operation: 'receive_new', revision: 1, state });
   const handler = createHandler({ origin }, rpc);
   const assets = new Map([
-    ['/index.html', ['index.html', 'text/html; charset=utf-8']], ['/account.html', ['account.html', 'text/html; charset=utf-8']],
+    ['/index.html', ['index.html', 'text/html; charset=utf-8']], ['/workspace.html', ['workspace.html', 'text/html; charset=utf-8']], ['/account.html', ['account.html', 'text/html; charset=utf-8']],
     ['/system-users.html', ['system-users.html', 'text/html; charset=utf-8']],
-    ['/app.js', ['app.js', 'text/javascript; charset=utf-8']], ['/account.js', ['account.js', 'text/javascript; charset=utf-8']],
+    ['/app.js', ['app.js', 'text/javascript; charset=utf-8']], ['/home.js', ['home.js', 'text/javascript; charset=utf-8']], ['/account.js', ['account.js', 'text/javascript; charset=utf-8']],
     ['/system-users.js', ['system-users.js', 'text/javascript; charset=utf-8']],
     ['/model.js', ['model.js', 'text/javascript; charset=utf-8']], ['/styles.css', ['styles.css', 'text/css; charset=utf-8']]
   ]);
@@ -73,7 +73,7 @@ async function main() {
         res.writeHead(303, { 'Set-Cookie': [
           `fixture-ws-session=${user.session}; Path=/; HttpOnly; SameSite=Lax`,
           `fixture-ws-csrf=${user.csrf}; Path=/; SameSite=Lax`
-        ], Location: `/index.html?warehouse=${url.searchParams.get('warehouse') === 'b' ? second.id : first.id}` }).end();
+        ], Location: url.searchParams.get('home') === '1' ? '/' : `/index.html?warehouse=${url.searchParams.get('warehouse') === 'b' ? second.id : first.id}` }).end();
         return;
       }
       if (url.pathname.startsWith('/api/')) {
@@ -90,8 +90,8 @@ async function main() {
       if (!asset) { res.writeHead(404).end(); return; }
       const contents = readFileSync(join(__dirname, '..', asset[0]));
       // The embedded browser rejects Secure cookies on HTTP loopback; rename only in this test harness.
-      let output = ['app.js', 'account.js', 'system-users.js'].includes(asset[0]) ? contents.toString().replaceAll('__Host-ws-csrf=', 'fixture-ws-csrf=') : contents;
-      if (['index.html', 'account.html', 'system-users.html'].includes(asset[0])) {
+      let output = ['home.js', 'app.js', 'account.js', 'system-users.js'].includes(asset[0]) ? contents.toString().replaceAll('__Host-ws-csrf=', 'fixture-ws-csrf=') : contents;
+      if (['index.html', 'workspace.html', 'account.html', 'system-users.html'].includes(asset[0])) {
         output = contents.toString().replace('<body>', '<body><div style="background:#fff0c2;padding:10px;text-align:center">ข้อมูลทดสอบในเครื่องเท่านั้น · ไม่ใช่การเข้าสู่ระบบ LINE จริง · ข้อมูลจะหายเมื่อปิด fixture · ทดลองบทบาท: <a href="/fixture/login?user=admin">ผู้ดูแลระบบ</a> · <a href="/fixture/login?user=owner">เจ้าของ</a> · <a href="/fixture/login?user=assistant">ผู้ช่วย</a> · <a href="/fixture/login?user=employee">พนักงาน</a></div>');
       }
       res.writeHead(200, { 'Content-Type': asset[1], 'Cache-Control': 'no-store' }).end(output);

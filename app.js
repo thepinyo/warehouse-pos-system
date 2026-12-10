@@ -4,7 +4,12 @@
   const STORAGE_KEY = 'warehouse-studio-layout-v1';
   const $ = id => document.getElementById(id);
   const svgNS = 'http://www.w3.org/2000/svg';
-  const warehouseId = new URLSearchParams(location.search).get('warehouse');
+  const params = new URLSearchParams(location.search);
+  const warehouseId = params.get('warehouse');
+  if (warehouseId === null && params.get('demo') !== '1') {
+    location.replace('index.html');
+    return;
+  }
   const online = warehouseId !== null;
   let revision, role, confirmedState, requiresReload = false;
   const canEdit = () => !online || ['system_admin', 'owner', 'manager'].includes(role);
@@ -36,6 +41,7 @@
     confirmedState = structuredClone(state);
     requiresReload = false;
     recovery.hidden = true;
+    document.querySelector('main').hidden = false;
     document.querySelector('main').inert = false;
     document.querySelector('main .prototype-note').innerHTML = '<strong>ข้อมูลร้านค้าที่เข้าสู่ระบบ</strong> · ข้อมูลแยกจากเดโมในเครื่อง · ซื้อ/ขาย/เบิกเป็นบันทึกทดลอง ไม่มีการชำระเงินจริง';
     $('save-status').textContent = 'ข้อมูลจากเซิร์ฟเวอร์';
@@ -995,15 +1001,24 @@
     $('save-status').textContent = 'กำลังโหลดข้อมูลร้านค้า…';
     document.querySelector('main .prototype-note').textContent = 'กำลังโหลดข้อมูลที่ได้รับสิทธิจากเซิร์ฟเวอร์ โดยไม่ใช้ข้อมูลเดโมในเครื่อง';
     try { await loadRemote(); }
-    catch {
+    catch (error) {
       requiresReload = true;
-      recoveryText.textContent = 'ไม่สามารถโหลดโกดังที่ได้รับอนุญาต กรุณาเข้าสู่ระบบและตรวจสอบสิทธิ';
+      document.querySelector('main').hidden = true;
+      recoveryText.textContent = error instanceof ApiError && error.status === 401
+        ? 'ยังไม่ได้เข้าสู่ระบบ หรือ session หมดอายุ กรุณาเข้าสู่ระบบผ่านหน้าบัญชี'
+        : error instanceof ApiError && error.status === 403
+          ? 'ไม่สามารถเปิดโกดังนี้ได้ กรุณาตรวจสอบสิทธิหรือ session ในหน้าบัญชี'
+          : 'ไม่สามารถติดต่อบริการโกดังได้ กรุณาลองใหม่หรือตรวจสอบสถานะบริการ';
       recovery.hidden = false;
       return;
     }
     $('reset-btn').hidden = !canEdit();
     $('reset-btn').disabled = !canEdit();
-  } else state = load();
+  } else {
+    state = load();
+    document.querySelector('main').hidden = false;
+    $('reset-btn').disabled = false;
+  }
   $('catalog-icon').replaceChildren(...M.catalogIcons.map(icon => {
     const option = document.createElement('option'); option.value = icon; option.textContent = icon; return option;
   }));
