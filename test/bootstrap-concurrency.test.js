@@ -16,7 +16,7 @@ test('real PostgreSQL serializes competing first-admin bootstraps', { skip: !url
   assert.equal(target.pathname, '/ws_bootstrap_test');
   await psql('-c', 'create role anon; create role authenticated; create role service_role;');
   for (const migration of ['202612100001_account_foundation.sql', '202612100003_system_admin_management.sql', '202612100004_admin_bootstrap.sql']) {
-    await psql('-1', '-f', join(__dirname, '../supabase/migrations', migration));
+    await psql('-f', join(__dirname, '../supabase/migrations', migration));
   }
   const first = spawn('psql', [url, '-X', '-v', 'ON_ERROR_STOP=1', '-At'], { stdio: ['pipe', 'pipe', 'pipe'] });
   let output = '', errors = '';

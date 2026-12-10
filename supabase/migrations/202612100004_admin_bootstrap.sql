@@ -1,3 +1,5 @@
+begin;
+
 select pg_advisory_xact_lock(4996269000053910852::bigint);
 lock table public.ws_users in share row exclusive mode;
 
@@ -59,3 +61,5 @@ end;
 $$;
 revoke all on function public.ws_bootstrap_rpc(text, jsonb) from public, anon, authenticated;
 grant execute on function public.ws_bootstrap_rpc(text, jsonb) to service_role;
+
+commit;
