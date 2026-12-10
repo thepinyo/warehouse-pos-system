@@ -63,11 +63,11 @@ function getConfig(env) {
 function database(config, fetcher = fetch) {
   return async (action, data) => {
     let response;
-    const warehouseAction = action.startsWith('warehouse_'), adminAction = action.startsWith('admin_'), bootstrapAction = action.startsWith('bootstrap_');
-    try { response = await fetcher(`${config.supabase}/rest/v1/rpc/${warehouseAction ? 'ws_warehouse_rpc' : adminAction ? 'ws_admin_rpc' : bootstrapAction ? 'ws_bootstrap_rpc' : 'ws_account_rpc'}`, {
+    const warehouseAction = action.startsWith('warehouse_'), adminAction = action.startsWith('admin_'), bootstrapAction = action.startsWith('bootstrap_'), demoAction = action.startsWith('demo_');
+    try { response = await fetcher(`${config.supabase}/rest/v1/rpc/${warehouseAction ? 'ws_warehouse_rpc' : adminAction ? 'ws_admin_rpc' : bootstrapAction ? 'ws_bootstrap_rpc' : demoAction ? 'ws_demo_import_rpc' : 'ws_account_rpc'}`, {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
       headers: { apikey: config.serviceKey, ...(config.legacyKey ? { Authorization: `Bearer ${config.serviceKey}` } : {}), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: warehouseAction ? action.slice('warehouse_'.length) : adminAction ? action.slice('admin_'.length) : bootstrapAction ? action.slice('bootstrap_'.length) : action, data })
+      body: JSON.stringify({ action: warehouseAction ? action.slice('warehouse_'.length) : adminAction ? action.slice('admin_'.length) : bootstrapAction ? action.slice('bootstrap_'.length) : demoAction ? action.slice('demo_'.length) : action, data })
     }); } catch { throw new Error('Account database unavailable'); }
     if ([400, 401, 403].includes(response.status)) throw new AccountDenied('Account database rejected request');
     if (!response.ok) throw new Error('Account database unavailable');
@@ -116,19 +116,33 @@ function createHandler(config, rpc = database(config), lineApi = line) {
       if ((request.headers.get('content-type') || '').split(';')[0].trim() !== 'application/json') return json({ error: 'Invalid request' }, 400);
       const raw = await request.text();
       if (raw.length > (url.pathname.startsWith('/api/warehouse-data/') ? 400000 : 8192)) return json({ error: 'Invalid request' }, 400);
+      if (url.pathname === '/api/warehouse-data/import' && Buffer.byteLength(raw, 'utf8') > 400000) return json({ error: 'ข้อมูลเดโมใหญ่เกินขนาดที่รองรับ' }, 400);
       let body;
       try { body = JSON.parse(raw); } catch { return json({ error: 'Invalid request' }, 400); }
       if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ error: 'Invalid request' }, 400);
       const validName = value => typeof value === 'string' && value.trim().length > 0 && value.trim().length <= 120;
       const validId = value => typeof value === 'string' && uuidPattern.test(value);
       let action, data = {};
-      if (['/api/warehouse-data/read', '/api/warehouse-data/apply'].includes(url.pathname) && validId(body.warehouseId)) {
+      if (['/api/warehouse-data/read', '/api/warehouse-data/apply', '/api/warehouse-data/import'].includes(url.pathname) && validId(body.warehouseId)) {
         const parameters = { ...auth, warehouse_id: body.warehouseId };
         const current = await rpc('warehouse_read', parameters);
         if (url.pathname.endsWith('/read')) return json({ ...current, state: warehouse.visibleState(current.state, current.role) });
         if (body.expectedRole !== undefined && body.expectedRole !== current.role) return json({ error: 'สิทธิของคุณเปลี่ยนไป กรุณาโหลดใหม่' }, 403);
         if (!Number.isSafeInteger(body.revision) || body.revision < 0 || current.revision !== body.revision) {
           return json({ error: 'ข้อมูลมีการเปลี่ยนแปลง กรุณาโหลดใหม่' }, 409);
+        }
+        if (url.pathname.endsWith('/import')) {
+          if (!['system_admin', 'owner', 'manager'].includes(current.role)) return json({ error: 'ไม่มีสิทธิดำเนินการ' }, 403);
+          let state;
+          try { state = warehouse.validateDemoImport(body.state); }
+          catch (error) {
+            if (error instanceof warehouse.InvalidOperation) return json({ error: error.message }, 400);
+            throw error;
+          }
+          const result = await rpc('demo_import', { ...parameters, revision: body.revision, role: current.role, state });
+          if (result.error === 'stale') return json({ error: 'ข้อมูลมีการเปลี่ยนแปลง กรุณาโหลดใหม่' }, 409);
+          if (result.error === 'not_empty') return json({ error: 'โกดังหรือแค็ตตาล็อกร้านมีข้อมูลแล้ว ไม่สามารถคัดลอกทับ' }, 409);
+          return json({ ...result, state: warehouse.visibleState(result.state, result.role) });
         }
         let next;
         try { next = warehouse.applyOperation(current.state, current.role, body.operation, body.input); }

@@ -60,6 +60,9 @@ test('database uses apikey only for modern secrets and keeps legacy bearer compa
     await rpc('bootstrap_session', { subject: 'verified' });
     assert.equal(request.url, 'https://project.supabase.co/rest/v1/rpc/ws_bootstrap_rpc');
     assert.equal(JSON.parse(request.body).action, 'session');
+    await rpc('demo_import', { warehouse_id: 'test' });
+    assert.equal(request.url, 'https://project.supabase.co/rest/v1/rpc/ws_demo_import_rpc');
+    assert.equal(JSON.parse(request.body).action, 'import');
   }
 });
 

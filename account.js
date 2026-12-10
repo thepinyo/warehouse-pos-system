@@ -23,10 +23,60 @@
     let result;
     try { result = await response.json(); }
     catch { throw new RequestError('ไม่สามารถติดต่อบริการบัญชีได้', response.status); }
-    if (!response.ok) throw new RequestError(response.status === 400 && result.error ? result.error : 'ไม่สามารถดำเนินการได้ กรุณาตรวจสอบสิทธิหรือการตั้งค่าบริการ', response.status);
+    if (!response.ok) throw new RequestError([400, 409].includes(response.status) && result.error ? result.error : 'ไม่สามารถดำเนินการได้ กรุณาตรวจสอบสิทธิหรือการตั้งค่าบริการ', response.status);
     return result;
   }
   const roles = [['owner', 'เจ้าของร้าน'], ['manager', 'ผู้จัดการ'], ['assistant_manager', 'ผู้ช่วยผู้จัดการ'], ['employee', 'พนักงาน']];
+  function addImportControl(container, store, warehouse) {
+    const section = document.createElement('section');
+    const start = document.createElement('button'); start.type = 'button'; start.className = 'button button-subtle'; start.textContent = 'ตรวจสอบและคัดลอกเดโมในเครื่อง';
+    const preview = document.createElement('div'); preview.hidden = true;
+    const summary = document.createElement('p'); summary.className = 'field-note';
+    const backupBox = document.createElement('div'); backupBox.hidden = true;
+    const backup = document.createElement('button'); backup.type = 'button'; backup.className = 'button button-outline'; backup.textContent = 'ดาวน์โหลดสำรองต้นฉบับ';
+    const backupNote = document.createElement('p'); backupNote.className = 'field-note'; backupNote.textContent = 'ไฟล์สำรองอาจมีข้อมูลต้นทุน ควรเก็บเป็นความลับ';
+    backupBox.append(backup, backupNote);
+    const submit = document.createElement('button'); submit.type = 'button'; submit.className = 'button button-subtle'; submit.textContent = 'ยืนยันคัดลอกเข้าโกดัง';
+    const status = document.createElement('p'); status.className = 'field-note'; status.setAttribute('role', 'status');
+    preview.append(summary, submit); section.append(start, backupBox, preview, status); container.append(section);
+    let original, imported, revision;
+    start.addEventListener('click', async () => {
+      preview.hidden = true; backupBox.hidden = true; status.textContent = ''; start.disabled = true;
+      try {
+        original = localStorage.getItem('warehouse-studio-layout-v1');
+        if (!original) throw new Error('ไม่พบข้อมูลเดโมที่บันทึกในเบราว์เซอร์และเว็บไซต์นี้');
+        backupBox.hidden = false;
+        imported = window.WarehouseModel.migrateLayout(JSON.parse(original));
+        if (!window.WarehouseModel.validState(imported)) throw new Error('ข้อมูลเดโมไม่ถูกต้องหรือไม่รองรับ ไม่ได้คัดลอก');
+        const remote = await request('/api/warehouse-data/read', { warehouseId: warehouse.id });
+        if (!['system_admin', 'owner', 'manager'].includes(remote.role)) throw new Error('ไม่มีสิทธิคัดลอกเข้าโกดังนี้');
+        revision = remote.revision;
+        const payload = { warehouseId: warehouse.id, revision, state: imported };
+        if (new TextEncoder().encode(JSON.stringify(payload)).length > 400000) throw new Error('ข้อมูลเดโมใหญ่เกินขนาดที่รองรับ ต้นฉบับยังอยู่ในเครื่อง');
+        summary.textContent = `ปลายทาง: ร้าน ${store.name} · โกดัง ${warehouse.name} | องค์ประกอบ ${imported.objects.length} · สินค้า ${(imported.catalog || []).length} · ประวัติ ${(imported.movements || []).length} รายการ ต้นฉบับจะยังอยู่ในเบราว์เซอร์ ระบบรับเฉพาะโกดังใหม่ที่ยังไม่แก้ไขและแค็ตตาล็อกร้านว่าง ยอดที่ไม่ทราบจะยังไม่ทราบ ประวัติเป็นข้อมูลจากเดโมที่ไม่ได้ตรวจสอบ`;
+        preview.hidden = false;
+      } catch (e) {
+        status.textContent = e instanceof SyntaxError ? 'ข้อมูลเดโมเสียหาย ไม่ได้คัดลอก' : (e.message || 'ไม่สามารถตรวจสอบเดโมได้');
+      } finally { start.disabled = false; }
+    });
+    backup.addEventListener('click', () => {
+      const url = URL.createObjectURL(new Blob([original], { type: 'application/json' }));
+      const link = document.createElement('a'); link.href = url; link.download = 'warehouse-demo-backup.json'; link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+    submit.addEventListener('click', async () => {
+      if (!confirm(`คัดลอกข้อมูลเดโมไปยังร้าน ${store.name} · โกดัง ${warehouse.name} หรือไม่? ต้นฉบับยังอยู่ในเครื่อง`)) return;
+      submit.disabled = true; start.disabled = true;
+      try {
+        if (localStorage.getItem('warehouse-studio-layout-v1') !== original) throw new Error('ข้อมูลเดโมเปลี่ยนแล้ว กรุณาตรวจสอบอีกครั้ง');
+        await request('/api/warehouse-data/import', { warehouseId: warehouse.id, revision, state: imported });
+        preview.hidden = true; status.textContent = 'คัดลอกแล้ว เปิดโกดังปลายทางเพื่อตรวจสอบ ต้นฉบับยังอยู่ในเบราว์เซอร์';
+      } catch (e) {
+        status.textContent = `${e.message || 'คัดลอกไม่สำเร็จ'} · ต้นฉบับยังอยู่ในเบราว์เซอร์ หากผลไม่ชัดเจนให้เปิดโกดังปลายทางตรวจสอบก่อนลองใหม่`;
+        preview.hidden = true;
+      } finally { submit.disabled = false; start.disabled = false; }
+    });
+  }
   async function showMembers(section, store, warehouses) {
     const members = await request('/api/members/list', { storeId: store.id });
     section.replaceChildren();
@@ -112,6 +162,7 @@
       link.textContent = `เปิดโกดัง ${warehouse.name}`;
       link.className = 'account-link';
       list.append(link, document.createElement('br'));
+      if (['owner', 'manager', 'system_admin'].includes(store.role)) addImportControl(list, store, warehouse);
     }
     container.append(heading, list);
     if (!['owner', 'system_admin'].includes(store.role)) return;

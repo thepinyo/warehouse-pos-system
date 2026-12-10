@@ -7,6 +7,7 @@ const structureRoles = new Set(['system_admin', 'owner', 'manager']);
 const costRoles = new Set(['system_admin', 'owner', 'manager']);
 const objectFields = ['id', 'type', 'style', 'name', 'color', 'x', 'y', 'rotation', 'width', 'depth', 'code', 'levelCount', 'legacyLevelSpacing', 'legacyPillar', 'shelfId', 'level', 'slot', 'stackOn', 'boxSize', 'legacySize', 'sku', 'quantity', 'notes'];
 const productFields = ['id', 'name', 'sku', 'barcode', 'details', 'costCents', 'priceCents', 'tags', 'icon', 'image'];
+const movementFields = ['id', 'type', 'timestamp', 'boxId', 'productId', 'productName', 'boxName', 'location', 'quantity', 'before', 'after', 'unitCents', 'notes', 'photo', 'destinationBoxId', 'destinationBoxName', 'destinationLocation', 'destinationBefore', 'destinationAfter'];
 const pick = (source, fields) => Object.fromEntries(fields.filter(field => Object.hasOwn(source, field)).map(field => [field, source[field]]));
 
 class InvalidOperation extends Error {}
@@ -28,6 +29,33 @@ function validImage(image) {
   if (match[1] === 'png') return bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
   if (match[1] === 'jpeg') return bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
   return bytes.length >= 12 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP';
+}
+
+function validateDemoImport(input) {
+  const keysAllowed = (value, fields) => value && typeof value === 'object' && !Array.isArray(value) &&
+    Object.keys(value).every(key => fields.includes(key));
+  if (!keysAllowed(input, ['name', 'width', 'depth', 'gridVersion', 'objects', 'catalog', 'movements']) ||
+      !Array.isArray(input.objects) || input.objects.length > 500 ||
+      (input.catalog !== undefined && (!Array.isArray(input.catalog) || input.catalog.length > 500)) ||
+      (input.movements !== undefined && (!Array.isArray(input.movements) || input.movements.length > 2000))) {
+    throw new InvalidOperation('ข้อมูลเดโมไม่รองรับหรือมีขนาดใหญ่เกินไป');
+  }
+  const state = { ...input, catalog: input.catalog || [], movements: input.movements || [] };
+  if (!state.objects.every(item => keysAllowed(item, [...objectFields, 'productIds', 'stock']) &&
+        typeof item.id === 'string' && item.id.length <= 128 &&
+        (item.stock === undefined || Array.isArray(item.stock) && item.stock.every(entry => keysAllowed(entry, ['productId', 'quantity'])))) ||
+      !state.catalog.every(item => keysAllowed(item, productFields) && typeof item.id === 'string' && item.id.length <= 128 && validImage(item.image)) ||
+      !state.movements.every(item => keysAllowed(item, movementFields) && typeof item.id === 'string' && item.id.length <= 128 && validImage(item.photo))) {
+    throw new InvalidOperation('ข้อมูลเดโมมีรูปแบบที่ไม่รองรับ');
+  }
+  let valid;
+  try { valid = M.validState(state); }
+  catch (error) {
+    if (!(error instanceof TypeError || error instanceof RangeError)) throw error;
+    valid = false;
+  }
+  if (!valid) throw new InvalidOperation('ข้อมูลเดโมไม่ถูกต้องหรือทับกัน');
+  return state;
 }
 
 function visibleState(state, role) {
@@ -122,4 +150,4 @@ function applyOperation(state, role, operation, input) {
   return next;
 }
 
-module.exports = { applyOperation, visibleState, InvalidOperation, ForbiddenOperation };
+module.exports = { applyOperation, validateDemoImport, visibleState, InvalidOperation, ForbiddenOperation };
