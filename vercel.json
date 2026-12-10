@@ -1,0 +1,7 @@
+{
+  "buildCommand": "node scripts/build-static.js",
+  "outputDirectory": "public",
+  "rewrites": [
+    { "source": "/api/:path*", "destination": "/api/index" }
+  ]
+}
