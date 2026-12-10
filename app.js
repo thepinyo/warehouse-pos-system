@@ -11,7 +11,7 @@
     return;
   }
   const online = warehouseId !== null;
-  let revision, role, confirmedState, requiresReload = false;
+  let revision, role, confirmedState, requiresReload = false, saving = false;
   const canEdit = () => !online || ['system_admin', 'owner', 'manager'].includes(role);
   const canCount = () => canEdit() || role === 'assistant_manager';
   const canSeeCost = () => canEdit();
@@ -27,7 +27,7 @@
     return result;
   }
   const recovery = document.createElement('div');
-  recovery.className = 'prototype-note';
+  recovery.className = 'save-recovery';
   recovery.hidden = true;
   recovery.setAttribute('role', 'alert');
   const recoveryText = document.createElement('span');
@@ -58,6 +58,7 @@
   let catalogFormVersion = 0;
   let selectedId = null;
   let located = null;
+  let previewObserver;
   let tool = 'select';
   let toastTimer;
   let storageWarning = false;
@@ -65,6 +66,8 @@
   let viewMode = 'isometric';
   let zoom = 1;
   let targetZoom = 1;
+  let focusBoxId = null, focusAmount = 0, targetFocus = 0;
+  let autoFocusZoom = false;
   let zoomFrame = null;
   let targetRotation = 0;
   let rotationTimer;
@@ -92,10 +95,15 @@
   }
   async function save(nextState = state, operation = 'layout', input = { layout: { name: nextState.name, width: nextState.width, depth: nextState.depth, objects: nextState.objects } }) {
     if (online) {
-      if (requiresReload) return false;
+      if (requiresReload || saving) return false;
+      saving = true;
       document.querySelector('main').inert = true;
       $('reset-btn').disabled = true;
       $('save-status').textContent = 'กำลังบันทึก…';
+      recovery.setAttribute('role', 'status');
+      recoveryText.textContent = 'กำลังบันทึกข้อมูล กรุณารอสักครู่';
+      reloadButton.hidden = true;
+      recovery.hidden = false;
       try {
         const result = await api('/api/warehouse-data/apply', { warehouseId, revision, expectedRole: role, operation, input });
         state = result.state; role = result.role; revision = result.revision; confirmedState = structuredClone(state);
@@ -111,12 +119,17 @@
         }
         requiresReload = true;
         if (error instanceof ApiError && (error.status === 401 || error.status === 403)) document.querySelector('main').hidden = true;
-        recoveryText.textContent = `${error.message || 'บันทึกไม่สำเร็จ'} · ข้อมูลบนหน้าจออาจไม่ล่าสุด กรุณาโหลดใหม่ก่อนทำรายการ`;
+        recovery.setAttribute('role', 'alert');
+        const message = error instanceof ApiError ? error.message : 'ไม่สามารถติดต่อเซิร์ฟเวอร์ได้';
+        recoveryText.textContent = `${message} · ผลการบันทึกอาจเปลี่ยนแล้ว โหลดข้อมูลใหม่และตรวจสอบยอดหรือประวัติก่อนทำรายการซ้ำ`;
+        reloadButton.hidden = false;
         recovery.hidden = false;
         $('save-status').textContent = 'ยังไม่ได้ยืนยันการบันทึก';
         render();
         return false;
       } finally {
+        saving = false;
+        if (!requiresReload) recovery.hidden = true;
         document.querySelector('main').inert = requiresReload;
         $('reset-btn').disabled = requiresReload || !canEdit();
       }
@@ -154,12 +167,15 @@
     if (viewRotation === 3) return [y, state.width - x];
     return [x, y];
   }
+  function isometricProject(x, y, z, depth) {
+    return [(x - y) * 36 + depth * 36 + 30, (x + y) * 18 + 130 - z];
+  }
   function cameraProject(x, y, z = 0) {
     if (viewMode === 'front') return [x * 60 + 30, 160 - z];
     if (viewMode === 'side') return [y * 60 + 30, 160 - z];
     if (viewMode === 'top') return [x * 55 + 30, y * 55 + 30];
     const cameraDepth = viewRotation % 2 ? state.width : state.depth;
-    return [(x - y) * 36 + cameraDepth * 36 + 30, (x + y) * 18 + 130 - z];
+    return isometricProject(x, y, z, cameraDepth);
   }
   function project(x, y, z = 0) {
     return cameraProject(...cameraCoords(x, y), z);
@@ -186,12 +202,12 @@
     };
     return [...half(sorted), ...half([...sorted].reverse())];
   }
-  function cuboid(parent, x1, y1, x2, y2, base, height, color, outlined = false) {
-    const corners = [cameraCoords(x1, y1), cameraCoords(x2, y2)];
+  function cuboid(parent, x1, y1, x2, y2, base, height, color, outlined = false, camera = { coords: cameraCoords, project: cameraProject }) {
+    const corners = [camera.coords(x1, y1), camera.coords(x2, y2)];
     const left = Math.min(corners[0][0], corners[1][0]), right = Math.max(corners[0][0], corners[1][0]);
     const back = Math.min(corners[0][1], corners[1][1]), front = Math.max(corners[0][1], corners[1][1]);
-    const a = cameraProject(left, back, base), b = cameraProject(right, back, base), c = cameraProject(right, front, base), d = cameraProject(left, front, base);
-    const at = cameraProject(left, back, base + height), bt = cameraProject(right, back, base + height), ct = cameraProject(right, front, base + height), dt = cameraProject(left, front, base + height);
+    const a = camera.project(left, back, base), b = camera.project(right, back, base), c = camera.project(right, front, base), d = camera.project(left, front, base);
+    const at = camera.project(left, back, base + height), bt = camera.project(right, back, base + height), ct = camera.project(right, front, base + height), dt = camera.project(left, front, base + height);
     poly(parent, [d, c, ct, dt], { fill: shade(color, .78), stroke: shade(color, .72), 'stroke-width': .45 });
     poly(parent, [b, c, ct, bt], { fill: shade(color, .88), stroke: shade(color, .72), 'stroke-width': .45 });
     poly(parent, [at, bt, ct, dt], { fill: color, stroke: shade(color, .78), 'stroke-width': .45 });
@@ -515,7 +531,7 @@
     tool = 'select';
     if (await save()) { render(); notify('เพิ่มองค์ประกอบแล้ว'); }
   }
-  function applyViewBox() {
+  function viewExtents() {
     const viewWidth = viewMode === 'front' ? state.width * 60 + 60 : viewMode === 'side' ? state.depth * 60 + 60 : viewMode === 'top' ? state.width * 55 + 60 : (state.width + state.depth) * 36 + 60;
     const baseHeight = viewMode === 'front' || viewMode === 'side' ? 200 : viewMode === 'top' ? state.depth * 55 + 60 : (state.width + state.depth) * 18 + 195;
     let top = 0;
@@ -527,8 +543,36 @@
       }));
       for (const x of [g.x1, g.x2]) for (const y of [g.y1, g.y2]) top = Math.min(top, project(x, y, height)[1] - 30);
     }
-    const viewHeight = baseHeight - top;
-    $('warehouse').setAttribute('viewBox', `${(viewWidth - viewWidth / zoom) / 2} ${top + (viewHeight - viewHeight / zoom) / 2} ${viewWidth / zoom} ${viewHeight / zoom}`);
+    return { viewWidth, viewHeight: baseHeight - top, top };
+  }
+  function boxViewGeometry(item) {
+    return item.shelfId ? M.placedBoxGeometry(state, item) : { ...M.floorBoxGeometry(item), base: .2 };
+  }
+  function applyViewBox() {
+    const { viewWidth, viewHeight, top } = viewExtents();
+    let centerX = viewWidth / 2, centerY = top + viewHeight / 2;
+    const item = state.objects.find(object => object.id === focusBoxId && M.isBox(object));
+    if (item) {
+      const box = boxViewGeometry(item);
+      if (box) {
+        const [x, y] = project((box.x1 + box.x2) / 2, (box.y1 + box.y2) / 2, box.base + box.height / 2);
+        centerX += (x - centerX) * focusAmount;
+        centerY += (y - centerY) * focusAmount;
+      }
+    }
+    $('warehouse').setAttribute('viewBox', `${centerX - viewWidth / zoom / 2} ${centerY - viewHeight / zoom / 2} ${viewWidth / zoom} ${viewHeight / zoom}`);
+  }
+  function focusedZoom(item) {
+    const box = boxViewGeometry(item);
+    if (!box) return 2;
+    const corners = [];
+    for (const x of [box.x1, box.x2]) for (const y of [box.y1, box.y2]) for (const z of [box.base, box.base + box.height]) corners.push(project(x, y, z));
+    const width = Math.max(...corners.map(point => point[0])) - Math.min(...corners.map(point => point[0]));
+    const height = Math.max(...corners.map(point => point[1])) - Math.min(...corners.map(point => point[1]));
+    const { viewWidth, viewHeight } = viewExtents(), viewport = $('warehouse').getBoundingClientRect();
+    const scale = Math.min(viewport.width / viewWidth, viewport.height / viewHeight);
+    if (!scale || !Number.isFinite(scale)) return 2;
+    return Math.max(.6, Math.min(10, Math.max(2, 72 / (Math.max(width, height) * scale)), viewport.width * .55 / (width * scale || 1), viewport.height * .55 / (height * scale || 1)));
   }
   function drawShelfLabel(shelf, occupied, view, measure) {
     const { width, depth } = M.sizeOf(shelf);
@@ -739,7 +783,7 @@
       const product = catalog.find(entry => entry.id === id);
       const row = document.createElement('div'); row.className = 'box-content-row';
       const quantity = M.boxQuantity(box, id);
-      const name = document.createElement('span'); name.textContent = `${product.icon} ${product.name} · ${quantity === null ? 'รอนับจำนวน' : `${quantity} ชิ้น`}`;
+      const name = document.createElement('span'); name.textContent = `${product.name} · ${quantity === null ? 'รอนับจำนวน' : `${quantity} ชิ้น`}`;
       const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'box-remove'; remove.textContent = 'นำออก'; remove.setAttribute('aria-label', `นำ ${product.name} ออกจากกล่อง`);
       const transfer = catalogButton('ย้าย', () => { form.hidden = !form.hidden; if (!form.hidden) destination.focus(); }, `ย้าย ${product.name} ไปกล่องอื่น`);
       remove.addEventListener('click', async () => {
@@ -747,7 +791,7 @@
         const objects = state.objects.map(item => item.id === box.id ? { ...item, productIds: item.productIds.filter(value => value !== id), stock: (item.stock || []).filter(entry => entry.productId !== id) } : item);
         if (await commitState({ ...state, objects }, 'assignment', { boxId: box.id, productId: id, mode: 'remove' })) notify('นำสินค้าออกจากกล่องแล้ว');
       });
-      row.append(name, transfer); if (canEdit()) row.append(remove); list.append(row);
+      row.append(productArt(product, 'box-product-art'), name, transfer); if (canEdit()) row.append(remove); list.append(row);
       const form = document.createElement('form'); form.className = 'transfer-form'; form.hidden = true; form.dataset.productId = id;
       const source = document.createElement('p'); source.className = 'stock-hint'; source.textContent = `ต้นทาง: ${locationDescription(box)} · ${quantity === null ? 'รอนับจำนวน' : `คงเหลือ ${quantity} ชิ้น`}`;
       const destinationLabel = document.createElement('label'); destinationLabel.textContent = 'กล่องปลายทาง';
@@ -795,7 +839,7 @@
     $('box-catalog-product').disabled = $('box-add-product').disabled = !available.length;
   }
   function locationDescription(box) {
-    const name = box.name || 'กล่องไม่มีชื่อ';
+    const name = `${box.name || 'กล่องไม่มีชื่อ'} · รหัส ${box.sku || box.id}`;
     if (box.shelfId) {
       const shelf = state.objects.find(item => item.id === box.shelfId);
       return `${name} · ${M.shelfCode(shelf)} ${shelf.name} · ชั้น ${box.level + 1} · แถว ${box.slot % M.maxGridRows + 1} ช่อง ${Math.floor(box.slot / M.maxGridRows) + 1}`;
@@ -807,7 +851,7 @@
     if (!located || selectedId !== located.boxId) return;
     const item = state.objects.find(object => object.id === located.boxId && M.isBox(object));
     if (!item) return;
-    const box = item.shelfId ? M.placedBoxGeometry(state, item) : { ...M.floorBoxGeometry(item), base: .2 };
+    const box = boxViewGeometry(item);
     if (!box) return;
     const overlay = svgElement('g', { id: 'location-highlight', 'pointer-events': 'none', 'aria-hidden': 'true' });
     const elapsed = Math.max(0, performance.now() - located.startedAt);
@@ -836,8 +880,9 @@
   }
   function selectLocation(box, product) {
     selectedId = box.id; located = { boxId: box.id, productId: product.id, startedAt: performance.now() };
-    tool = 'select'; setZoom(1); render();
-    if (window.matchMedia('(max-width: 850px)').matches) $('location-card').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    focusBoxId = box.id; autoFocusZoom = true;
+    tool = 'select'; setZoom(focusedZoom(box), 1); render();
+    $('canvas-area').scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
     const element = [...$('warehouse').querySelectorAll('[data-id]')].find(node => node.dataset.id === box.id);
     if (element) element.focus({ preventScroll: true });
     $('product-tooltip').hidden = true;
@@ -846,6 +891,64 @@
     const button = document.createElement('button');
     button.type = 'button'; button.className = 'catalog-action'; button.textContent = text; button.setAttribute('aria-label', label); button.addEventListener('click', handler);
     return button;
+  }
+  function productArt(product, className = 'catalog-art') {
+    const art = document.createElement('div'); art.className = className;
+    const fallback = () => {
+      const icon = document.createElement('span'); icon.textContent = product.icon; icon.setAttribute('aria-hidden', 'true');
+      art.replaceChildren(icon);
+    };
+    if (product.image && M.validImage(product.image)) {
+      const image = document.createElement('img'); image.alt = `รูป ${product.name}`;
+      image.addEventListener('error', fallback, { once: true });
+      image.src = product.image; art.append(image);
+    } else fallback();
+    return art;
+  }
+  function locationPreview(box, context) {
+    const preview = document.createElement('span'); preview.className = 'location-preview';
+    preview.setAttribute('aria-hidden', 'true');
+    const geometry = boxViewGeometry(box);
+    if (!geometry) return preview;
+    const camera = { coords: (x, y) => [x, y], project: (x, y, z = 0) => isometricProject(x, y, z, state.depth) };
+    const corners = [];
+    for (const x of [geometry.x1, geometry.x2]) for (const y of [geometry.y1, geometry.y2]) for (const z of [geometry.base, geometry.base + geometry.height]) corners.push(camera.project(x, y, z));
+    const xs = corners.map(point => point[0]), ys = corners.map(point => point[1]);
+    const centerX = (Math.min(...xs) + Math.max(...xs)) / 2, centerY = (Math.min(...ys) + Math.max(...ys)) / 2;
+    const width = Math.max(90, (Math.max(...xs) - Math.min(...xs)) * 2.5, (Math.max(...ys) - Math.min(...ys)) * 2.5 / .7), height = width * .7;
+    const scene = svgElement('svg', { viewBox: `${centerX - width / 2} ${centerY - height / 2} ${width} ${height}` });
+    const cx = (geometry.x1 + geometry.x2) / 2, cy = (geometry.y1 + geometry.y2) / 2;
+    for (let x = Math.max(0, Math.floor(cx) - 2); x < Math.min(state.width, Math.ceil(cx) + 2); x++) {
+      for (let y = Math.max(0, Math.floor(cy) - 2); y < Math.min(state.depth, Math.ceil(cy) + 2); y++) {
+        poly(scene, [camera.project(x, y), camera.project(x + 1, y), camera.project(x + 1, y + 1), camera.project(x, y + 1)], { fill: (x + y) % 2 ? '#e5f0e8' : '#eaf3eb', stroke: '#c9ded0', 'stroke-width': 1 });
+      }
+    }
+    const near = item => Math.abs(item.x + M.sizeOf(item).width / 2 - cx) < 2.5 && Math.abs(item.y + M.sizeOf(item).depth / 2 - cy) < 2.5;
+    for (const area of context.areas.filter(near).slice(0, 4)) {
+      const { width: w, depth: d } = M.sizeOf(area);
+      cuboid(scene, area.x, area.y, area.x + w, area.y + d, -2, 2.2, area.color, false, camera);
+    }
+    const shelves = context.shelves.filter(item => item.id === box.shelfId || near(item)).sort((a, b) => Number(b.id === box.shelfId) - Number(a.id === box.shelfId)).slice(0, 4);
+    for (const shelf of shelves) {
+      const g = M.shelfGeometry(shelf);
+      const posts = [[g.x1, g.y1], [g.x1, g.y2 - .08], [g.x2 - .08, g.y1], [g.x2 - .08, g.y2 - .08]];
+      for (const [x, y] of posts) cuboid(scene, x, y, x + .08, y + .08, 0, g.height, shelf.color, false, camera);
+      for (let level = 0; level <= g.levels; level++) cuboid(scene, g.x1, g.y1, g.x2, g.y2, level * g.step, 5, shelf.color, false, camera);
+    }
+    const neighbors = context.boxes.filter(item => {
+      if (item.id === box.id || (item.shelfId && !shelves.some(shelf => shelf.id === item.shelfId))) return false;
+      const g = boxViewGeometry(item);
+      return g && Math.abs((g.x1 + g.x2) / 2 - cx) < 2.5 && Math.abs((g.y1 + g.y2) / 2 - cy) < 2.5;
+    }).slice(0, 12);
+    for (const item of neighbors) {
+      const g = boxViewGeometry(item);
+      if (g) cuboid(scene, g.x1, g.y1, g.x2, g.y2, g.base, g.height, item.color, false, camera);
+    }
+    cuboid(scene, geometry.x1, geometry.y1, geometry.x2, geometry.y2, geometry.base, geometry.height, box.color, false, camera);
+    poly(scene, outlineHull(corners), { class: 'location-preview-target' });
+    const caption = document.createElement('span'); caption.textContent = 'ภาพย่อ Isometric';
+    preview.append(scene, caption);
+    return preview;
   }
   function renderStructureItems() {
     $('structure-items').hidden = page !== 'structure';
@@ -880,6 +983,33 @@
   }
   function renderCatalog() {
     const results = $('catalog-results'), products = M.searchCatalog(state, $('catalog-search').value);
+    previewObserver?.disconnect();
+    const previewContext = {
+      shelves: state.objects.filter(item => item.type === 'shelf'),
+      areas: state.objects.filter(item => item.type === 'floor'),
+      boxes: state.objects.filter(item => M.isBox(item))
+    };
+    const pendingPreviews = new Map();
+    const observer = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
+      if (previewObserver !== observer) return;
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        const box = pendingPreviews.get(entry.target);
+        if (box && entry.target.isConnected) entry.target.replaceWith(locationPreview(box, previewContext));
+        pendingPreviews.delete(entry.target);
+        observer.unobserve(entry.target);
+      }
+    }, { rootMargin: '200px' }) : null;
+    previewObserver = observer;
+    function previewFor(box) {
+      if (!observer) return locationPreview(box, previewContext);
+      const placeholder = document.createElement('span');
+      placeholder.className = 'location-preview location-preview-loading';
+      placeholder.setAttribute('aria-hidden', 'true');
+      pendingPreviews.set(placeholder, box);
+      observer.observe(placeholder);
+      return placeholder;
+    }
     results.replaceChildren();
     $('catalog-result-count').textContent = `พบ ${products.length} รายการ`;
     if (!products.length) {
@@ -889,12 +1019,9 @@
     }
     for (const product of products) {
       const card = document.createElement('article'); card.className = 'catalog-card';
-      const art = document.createElement('div'); art.className = 'catalog-art';
-      if (product.image) {
-        const image = document.createElement('img'); image.src = product.image; image.alt = `รูป ${product.name}`; art.append(image);
-      } else art.textContent = product.icon;
+      const art = productArt(product);
       const content = document.createElement('div');
-      const name = document.createElement('h3'); name.textContent = `${product.icon} ${product.name}`;
+      const name = document.createElement('h3'); name.textContent = product.name;
       const meta = document.createElement('div'); meta.className = 'catalog-meta';
       meta.textContent = `SKU: ${product.sku || '—'} · บาร์โค้ด: ${product.barcode || '—'}${canSeeCost() ? ` · ต้นทุน ฿${(product.costCents / 100).toFixed(2)}` : ''} · ราคาขาย ฿${(product.priceCents / 100).toFixed(2)}`;
       content.append(name, meta);
@@ -911,7 +1038,10 @@
         for (const box of locations) {
           const quantity = M.boxQuantity(box, product.id);
           const button = catalogButton(`⌖ ${locationDescription(box)} · ${quantity === null ? 'รอนับจำนวน' : `${quantity} ชิ้น`}`, () => selectLocation(box, product));
-          button.className = 'location-button'; list.append(button);
+          button.className = 'location-button';
+          const description = document.createElement('span'); description.textContent = button.textContent;
+          button.replaceChildren(description, previewFor(box));
+          list.append(button);
           const transactions = document.createElement('div'); transactions.className = 'catalog-actions';
           transactions.append(catalogButton('จัดการสินค้าในกล่อง', () => manageBoxProduct(box, product), `จัดการ ${product.name} ใน ${box.name}`));
           for (const [type, text] of [['purchase', 'ซื้อ / รับเข้า'], ['sale', 'ขาย'], ['issue', 'เบิกออก']]) transactions.append(catalogButton(text, () => openMovement(type, box, product)));
@@ -1123,13 +1253,18 @@
     $('movement-quantity').focus({ preventScroll: true });
   }
   $('movement-cancel').addEventListener('click', () => { movementTarget = null; $('movement-form').hidden = true; });
+  let movementSaving = false;
   $('movement-form').addEventListener('submit', async event => {
     event.preventDefault();
+    if (movementSaving) return;
     const cents = priceInCents($('movement-price').value), quantity = Number($('movement-quantity').value);
     if (!movementTarget || (cents === null && !(movementTarget.type === 'purchase' && !canSeeCost())) || !$('movement-quantity').value) { notify('ระบุจำนวนและราคาที่ถูกต้อง'); return; }
-    if (await recordStock(movementTarget.type, movementTarget.boxId, movementTarget.productId, quantity, cents ?? undefined, $('movement-notes').value.trim(), '')) {
-      movementTarget = null; $('movement-form').hidden = true;
-    }
+    movementSaving = true;
+    try {
+      if (await recordStock(movementTarget.type, movementTarget.boxId, movementTarget.productId, quantity, cents ?? undefined, $('movement-notes').value.trim(), '')) {
+        movementTarget = null; $('movement-form').hidden = true;
+      }
+    } finally { movementSaving = false; }
   });
   function renderReceiving() {
     const boxSelect = $('receive-box'), value = boxSelect.value;
@@ -1274,17 +1409,26 @@
     matchBarcode(); render();
   }
   document.querySelectorAll('[data-page]').forEach(button => button.addEventListener('click', () => setPage(button.dataset.page)));
-  function setZoom(value) {
-    targetZoom = Math.max(.6, Math.min(2, value));
+  function setZoom(value, focus = targetFocus) {
+    targetZoom = Math.max(.6, Math.min(10, value));
+    targetFocus = focus;
     $('zoom-label').textContent = `${Math.round(targetZoom * 100)}%`;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      if (zoomFrame !== null) cancelAnimationFrame(zoomFrame);
+      zoomFrame = null; zoom = targetZoom; focusAmount = targetFocus;
+      if (!focusAmount) focusBoxId = null;
+      applyViewBox(); drawShelfLabels(); return;
+    }
     if (zoomFrame !== null) return;
     let lastTime;
     const step = time => {
       const elapsed = lastTime === undefined ? 16 : Math.min(time - lastTime, 50);
       lastTime = time;
       zoom += (targetZoom - zoom) * (1 - Math.exp(-elapsed / 75));
-      if (Math.abs(targetZoom - zoom) < .001) {
-        zoom = targetZoom;
+      focusAmount += (targetFocus - focusAmount) * (1 - Math.exp(-elapsed / 75));
+      if (Math.abs(targetZoom - zoom) < .001 && Math.abs(targetFocus - focusAmount) < .001) {
+        zoom = targetZoom; focusAmount = targetFocus;
+        if (!focusAmount) focusBoxId = null;
         zoomFrame = null;
       } else zoomFrame = requestAnimationFrame(step);
       applyViewBox();
@@ -1300,6 +1444,8 @@
     clearTimeout(rotationTimer);
     rotationTimer = setTimeout(() => {
       viewRotation = targetRotation;
+      const focused = state.objects.find(item => item.id === focusBoxId && M.isBox(item));
+      if (autoFocusZoom && focused) setZoom(focusedZoom(focused));
       draw();
       svg.classList.remove('turning');
     }, 140);
@@ -1311,12 +1457,15 @@
     viewMode = button.dataset.view; targetRotation = viewRotation;
     $('view-left').disabled = $('view-right').disabled = viewMode !== 'isometric';
     document.querySelectorAll('[data-view]').forEach(option => option.setAttribute('aria-pressed', String(option === button)));
+    const focused = state.objects.find(item => item.id === focusBoxId && M.isBox(item));
+    if (autoFocusZoom && focused) setZoom(focusedZoom(focused));
     render();
   }));
-  $('zoom-in').addEventListener('click', () => setZoom(targetZoom + .1));
-  $('zoom-out').addEventListener('click', () => setZoom(targetZoom - .1));
+  $('zoom-in').addEventListener('click', () => { autoFocusZoom = false; setZoom(targetZoom + .1); });
+  $('zoom-out').addEventListener('click', () => { autoFocusZoom = false; setZoom(targetZoom - .1); });
+  $('zoom-reset').addEventListener('click', () => { autoFocusZoom = false; setZoom(1, 0); });
   const canvasArea = $('canvas-area');
-  canvasArea.addEventListener('wheel', event => { event.preventDefault(); setZoom(targetZoom * Math.exp(-event.deltaY * .0015)); }, { passive: false });
+  canvasArea.addEventListener('wheel', event => { event.preventDefault(); autoFocusZoom = false; setZoom(targetZoom * Math.exp(-event.deltaY * .0015)); }, { passive: false });
   canvasArea.addEventListener('pointerdown', event => {
     if (event.pointerType !== 'touch') return;
     touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -1342,7 +1491,7 @@
     if (touches.size !== 2) return;
     const [a, b] = [...touches.values()];
     const distance = Math.hypot(a.x - b.x, a.y - b.y);
-    setZoom(gesture.zoom * distance / gesture.distance);
+    autoFocusZoom = false; setZoom(gesture.zoom * distance / gesture.distance);
     const midpoint = (a.x + b.x) / 2;
     const delta = midpoint - gesture.swipeX;
     if (Math.abs(delta) >= 80) {

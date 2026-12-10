@@ -287,5 +287,5 @@
       return true;
     });
   }
-  return { styles, sample, inBounds, occupied, canPlace, canPlaceFloor, canPlaceFine, canPlaceBoxOnFloor, canResize, validState, validCatalogProduct, searchCatalog, productLocations, boxQuantity, recordMovement, catalogIcons, sizeOf, floorFootprint, floorBoxGeometry, isFloorBox, isBox, isPillar, shelfCode, shelfLevels, shelfPlacementLevels, shelfGeometry, shelfCellWidth, shelfRowCount, shelfColumnCount, shelfSlotCount, shelfGridGeometry, shelfSlotBounds, shelfSlots, boxGeometry, placedBoxGeometry, canPlaceOnShelf, firstShelfSlot, canResizeShelf, migrateLayout, maxGridRows };
+  return { styles, sample, inBounds, occupied, canPlace, canPlaceFloor, canPlaceFine, canPlaceBoxOnFloor, canResize, validState, validCatalogProduct, validImage, searchCatalog, productLocations, boxQuantity, recordMovement, catalogIcons, sizeOf, floorFootprint, floorBoxGeometry, isFloorBox, isBox, isPillar, shelfCode, shelfLevels, shelfPlacementLevels, shelfGeometry, shelfCellWidth, shelfRowCount, shelfColumnCount, shelfSlotCount, shelfGridGeometry, shelfSlotBounds, shelfSlots, boxGeometry, placedBoxGeometry, canPlaceOnShelf, firstShelfSlot, canResizeShelf, migrateLayout, maxGridRows };
 });

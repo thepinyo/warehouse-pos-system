@@ -52,10 +52,17 @@ async function main() {
   let state = { ...layout, catalog: [], movements: [] };
   await rpc('warehouse_commit', { ...warehouseData, role: 'owner', operation: 'layout', revision: 0, state });
   state = applyOperation(state, 'owner', 'receive_new', {
-    product: { name: 'สินค้าทดสอบ', sku: 'DEMO-01', barcode: '123456789', details: 'ข้อมูลจำลองสำหรับทดสอบ', costCents: 5000, priceCents: 8000, tags: ['ตัวอย่าง'], icon: '📦', image: '' },
+    product: { name: 'สินค้าทดสอบ', sku: 'DEMO-01', barcode: '123456789', details: 'ข้อมูลจำลองสำหรับทดสอบ', costCents: 5000, priceCents: 8000, tags: ['ตัวอย่าง'], icon: '📦', image: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAIAAADYYG7QAAAAZUlEQVR4nO3OsQ1AUBRA0b+OeZSWsoHOUBILKFQKpd4vfEIecZLb3uSkaZlfVQoXAAEBAUULPgtqm6qkdex3FY5XQENXH5aDSi4gICAgICCgmwMCAgICAvop6NFOg6ICAgICim4DeJmXmA5vQ2wAAAAASUVORK5CYII=' },
     boxId: '7', quantity: 12, unitCents: 5000
   });
   await rpc('warehouse_commit', { ...warehouseData, role: 'owner', operation: 'receive_new', revision: 1, state });
+  state = applyOperation(state, 'owner', 'assignment', { boxId: '4', productId: state.catalog[0].id, mode: 'add' });
+  await rpc('warehouse_commit', { ...warehouseData, role: 'owner', operation: 'assignment', revision: 2, state });
+  state = applyOperation(state, 'owner', 'receive_new', {
+    product: { name: 'สินค้าตัวอย่างไม่มีรูป', sku: 'DEMO-02', barcode: '987654321', details: '', costCents: 1000, priceCents: 2000, tags: [], icon: '🥫', image: '' },
+    boxId: '8', quantity: 4, unitCents: 1000
+  });
+  await rpc('warehouse_commit', { ...warehouseData, role: 'owner', operation: 'receive_new', revision: 3, state });
   const handler = createHandler({ origin }, rpc);
   const assets = new Map([
     ['/index.html', ['index.html', 'text/html; charset=utf-8']], ['/workspace.html', ['workspace.html', 'text/html; charset=utf-8']], ['/account.html', ['account.html', 'text/html; charset=utf-8']],
