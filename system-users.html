@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ผู้ใช้ระบบ — Warehouse Studio</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="system-users.js"></script>
+</head>
+<body>
+  <header class="topbar"><a class="account-link" href="account.html">← บัญชีร้านค้า</a><strong>Warehouse Studio · ผู้ใช้ระบบ</strong></header>
+  <main class="account-page">
+    <section class="panel">
+      <div class="section-kicker">SYSTEM ADMINISTRATION</div>
+      <h1>ผู้ใช้และผู้ดูแลระบบ</h1>
+      <p class="account-note">เฉพาะผู้ดูแลระบบเท่านั้นที่ดูและเปลี่ยนสิทธิได้ สิทธินี้แยกจากบทบาทสมาชิกของร้าน</p>
+      <p id="admin-status" role="status" aria-live="polite">กำลังตรวจสอบสิทธิ…</p>
+      <button id="admin-reload" type="button" class="button button-outline" hidden>โหลดหน้านี้ใหม่</button>
+      <div id="admin-denied" hidden>
+        <p>ไม่มีสิทธิจัดการผู้ใช้ระบบ หากยังไม่มีผู้ดูแลระบบคนแรก ผู้ดูแลต้องตรวจสอบ LINE User ID และตั้งค่า <code>BOOTSTRAP_ADMIN_LINE_SUBJECT</code> บน Vercel ก่อน deploy และเข้าสู่ระบบใหม่ ฐานเดิมอาจต้องให้ผู้ดูแลฐานข้อมูลตรวจสอบประวัติก่อนเปิดใช้งาน</p>
+        <a class="account-link" href="account.html">กลับไปหน้าบัญชี</a>
+      </div>
+      <div id="admin-content" hidden>
+        <label for="user-search">ค้นหาชื่อ หรือ LINE subject</label>
+        <input id="user-search" type="search" autocomplete="off">
+        <p class="field-note">ตรวจสอบ LINE subject กับผู้ใช้ก่อนมอบสิทธิ การเปลี่ยนสิทธิมีผลกับคำขอถัดไป</p>
+        <div id="user-results"></div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

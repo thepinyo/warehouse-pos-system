@@ -1,0 +1,10 @@
+{
+  "name": "warehouse-studio-prototype",
+  "private": true,
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.1"
+  }
+}

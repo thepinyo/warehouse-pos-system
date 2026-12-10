@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>บัญชีร้านค้า — Warehouse Studio</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="account.js"></script>
+</head>
+<body>
+  <header class="topbar"><a class="account-link" href="index.html">← กลับสู่ต้นแบบในเครื่อง</a><strong>Warehouse Studio · บัญชีร้านค้า</strong></header>
+  <main class="account-page">
+    <section class="panel">
+      <div class="section-kicker">ACCOUNT FOUNDATION</div>
+      <h1>บัญชีร้านค้า</h1>
+      <p class="account-note">เปิดโกดังที่ได้รับสิทธิจากรายการร้านค้า ข้อมูลบัญชีแยกจากเดโมในเครื่อง และไม่ย้ายข้อมูลเดิมโดยอัตโนมัติ</p>
+      <p id="account-status" role="status" aria-live="polite">กำลังตรวจสอบบริการบัญชี…</p>
+      <a class="account-link" href="system-users.html">ผู้ใช้และผู้ดูแลระบบ</a>
+      <a class="account-button" id="account-login" href="/api/auth/start" hidden>เข้าสู่ระบบด้วย LINE</a>
+      <button type="button" class="button button-outline" id="account-logout" hidden>ออกจากระบบ</button>
+    </section>
+    <section class="panel" id="account-content" hidden>
+      <h2>ร้านค้าของฉัน</h2><div id="account-stores"></div>
+      <form id="register-store"><label for="store-name">ลงทะเบียนร้านใหม่</label><input id="store-name" maxlength="120" required><button class="button button-subtle" type="submit">ส่งคำขอเปิดร้าน</button></form>
+      <p class="field-note">ร้านใหม่ต้องรอผู้ดูแลระบบอนุมัติก่อนใช้งาน</p>
+      <div id="invitation-section" hidden><h2>คำเชิญ</h2><p class="field-note">ยอมรับคำเชิญที่เปิดในเบราว์เซอร์นี้</p><button id="accept-invitation" class="button button-subtle" type="button">ยอมรับคำเชิญ</button></div>
+      <section id="admin-section" hidden><h2>คำขอร้านค้ารออนุมัติ</h2><div id="pending-stores"></div></section>
+    </section>
+  </main>
+</body>
+</html>
