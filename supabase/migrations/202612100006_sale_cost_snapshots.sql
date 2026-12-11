@@ -44,6 +44,9 @@ declare
   after_quantity bigint;
   costs jsonb;
 begin
+  if action = 'commit' and data->'api_generation' is distinct from '2'::jsonb then
+    raise exception 'outdated warehouse API' using errcode = 'P0001';
+  end if;
   if action = 'summary' then
     access := public.ws_warehouse_rpc_v1('read', data);
     select * into strict target from public.ws_warehouses where id = (data->>'warehouse_id')::uuid;
@@ -142,5 +145,21 @@ end;
 $$;
 revoke all on function public.ws_warehouse_rpc(text, jsonb) from public, anon, authenticated;
 grant execute on function public.ws_warehouse_rpc(text, jsonb) to service_role;
+
+alter function public.ws_demo_import_rpc(text, jsonb) rename to ws_demo_import_rpc_v1;
+revoke all on function public.ws_demo_import_rpc_v1(text, jsonb) from public, anon, authenticated, service_role;
+
+create function public.ws_demo_import_rpc(action text, data jsonb) returns jsonb
+language plpgsql security definer set search_path = pg_catalog
+as $$
+begin
+  if data->'api_generation' is distinct from '2'::jsonb then
+    raise exception 'outdated warehouse API' using errcode = 'P0001';
+  end if;
+  return public.ws_demo_import_rpc_v1(action, data);
+end;
+$$;
+revoke all on function public.ws_demo_import_rpc(text, jsonb) from public, anon, authenticated;
+grant execute on function public.ws_demo_import_rpc(text, jsonb) to service_role;
 
 commit;

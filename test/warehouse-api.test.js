@@ -35,7 +35,7 @@ test('warehouse API enforces scope, roles, stock and optimistic concurrency', as
   const db = new PGlite();
   try {
     await db.exec('create role anon; create role authenticated; create role service_role;');
-    for (const migration of ['202612100001_account_foundation.sql', '202612100002_warehouse_data.sql', '202612100006_sale_cost_snapshots.sql']) {
+    for (const migration of ['202612100001_account_foundation.sql', '202612100002_warehouse_data.sql', '202612100005_demo_import.sql', '202612100006_sale_cost_snapshots.sql']) {
       await db.exec(readFileSync(join(__dirname, '../supabase/migrations', migration), 'utf8'));
     }
     const rpc = async (action, data) => {
@@ -239,10 +239,12 @@ test('warehouse API enforces scope, roles, stock and optimistic concurrency', as
     const legacyNext = require('../server/warehouse-operations').applyOperation(beforeLegacy.state, 'employee', 'sale', {
       boxId: '7', productId: coffee.id, quantity: 1, unitCents: 2000, unitCostCents: 1
     });
-    const legacyResult = await rpc('warehouse_commit', {
+    const legacyCommit = {
       ...credentials.employee.auth, warehouse_id: one.id, operation: 'sale', role: 'employee',
       revision: beforeLegacy.revision, state: legacyNext
-    });
+    };
+    await assert.rejects(rpc('warehouse_commit', legacyCommit), /outdated warehouse API/);
+    const legacyResult = await rpc('warehouse_commit', { ...legacyCommit, api_generation: 2 });
     assert.equal(legacyResult.state.movements.at(-1).unitCostCents, undefined);
     const legacyRead = await rpc('warehouse_read', { ...credentials.employee.auth, warehouse_id: one.id });
     assert.equal(legacyRead.state.movements.at(-1).unitCostCents, undefined);
@@ -253,7 +255,7 @@ test('warehouse API enforces scope, roles, stock and optimistic concurrency', as
     const injected = structuredClone(legacyRead.state);
     injected.movements.at(-1).unitCostCents = 1;
     await assert.rejects(rpc('warehouse_commit', {
-      ...credentials.owner.auth, warehouse_id: one.id, operation: 'layout', role: 'owner',
+      ...credentials.owner.auth, warehouse_id: one.id, api_generation: 2, operation: 'layout', role: 'owner',
       revision: legacyRead.revision, state: injected
     }), /ws_no_embedded_sale_cost/);
     assert.equal((await rpc('warehouse_read', { ...credentials.owner.auth, warehouse_id: one.id })).revision, legacyRead.revision);
@@ -262,11 +264,11 @@ test('warehouse API enforces scope, roles, stock and optimistic concurrency', as
     await assert.rejects(db.query("select public.ws_warehouse_rpc_v1('read', '{}'::jsonb)"), /permission denied/);
     await db.exec('reset role');
     await assert.rejects(rpc('warehouse_commit', {
-      ...credentials.employee.auth, warehouse_id: one.id, operation: null, role: 'employee',
+      ...credentials.employee.auth, warehouse_id: one.id, api_generation: 2, operation: null, role: 'employee',
       revision: afterRace.body.revision, state: afterRace.body.state
     }), /forbidden/);
     await assert.rejects(rpc('warehouse_commit', {
-      ...credentials.employee.auth, warehouse_id: one.id, operation: 'purchase', role: 'manager',
+      ...credentials.employee.auth, warehouse_id: one.id, api_generation: 2, operation: 'purchase', role: 'manager',
       revision: afterRace.body.revision, state: afterRace.body.state
     }), /forbidden/);
     const listMembers = user => request(user, '/api/members/list', { storeId: store.id });
@@ -305,7 +307,7 @@ test('warehouse API enforces scope, roles, stock and optimistic concurrency', as
       input: { boxId: '7', productId: id, quantity: 1 }
     })).status, 403);
     await assert.rejects(rpc('warehouse_commit', {
-      ...credentials.manager.auth, warehouse_id: one.id, operation: 'purchase', role: 'manager',
+      ...credentials.manager.auth, warehouse_id: one.id, api_generation: 2, operation: 'purchase', role: 'manager',
       revision: created.body.revision, state: created.body.state
     }), /forbidden/);
     assert.equal((await updateMember('owner', employeeId, 'employee', [two.id])).status, 200);

@@ -144,7 +144,7 @@ function createHandler(config, rpc = database(config), lineApi = line) {
             if (error instanceof warehouse.InvalidOperation) return json({ error: error.message }, 400);
             throw error;
           }
-          const result = await rpc('demo_import', { ...parameters, revision: body.revision, role: current.role, state });
+          const result = await rpc('demo_import', { ...parameters, api_generation: 2, revision: body.revision, role: current.role, state });
           if (result.error === 'stale') return json({ error: 'ข้อมูลมีการเปลี่ยนแปลง กรุณาโหลดใหม่' }, 409);
           if (result.error === 'not_empty') return json({ error: 'โกดังหรือแค็ตตาล็อกร้านมีข้อมูลแล้ว ไม่สามารถคัดลอกทับ' }, 409);
           return response(await rpc('warehouse_summary', parameters));
@@ -156,7 +156,7 @@ function createHandler(config, rpc = database(config), lineApi = line) {
           if (error instanceof warehouse.ForbiddenOperation) return json({ error: 'ไม่มีสิทธิดำเนินการ' }, 403);
           throw error;
         }
-        const result = await rpc('warehouse_commit', { ...parameters, operation: body.operation, revision: body.revision, role: current.role, state: next });
+        const result = await rpc('warehouse_commit', { ...parameters, api_generation: 2, operation: body.operation, revision: body.revision, role: current.role, state: next });
         if (result.conflict) return json({ error: 'ข้อมูลมีการเปลี่ยนแปลง กรุณาโหลดใหม่' }, 409);
         if (result.linked_elsewhere) return json({ error: 'สินค้านี้ยังเชื่อมอยู่ กรุณาติดต่อเจ้าของร้านเพื่อนำออกก่อนลบ' }, 400);
         return response(await rpc('warehouse_summary', parameters));

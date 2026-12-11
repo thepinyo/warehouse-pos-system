@@ -22,7 +22,7 @@ test('real PostgreSQL isolates snapshots and serializes catalog changes with leg
     if not exists (select 1 from pg_roles where rolname='authenticated') then create role authenticated; end if;
     if not exists (select 1 from pg_roles where rolname='service_role') then create role service_role; end if;
   end $$;`);
-  for (const migration of ['202612100001_account_foundation.sql', '202612100002_warehouse_data.sql', '202612100006_sale_cost_snapshots.sql']) {
+  for (const migration of ['202612100001_account_foundation.sql', '202612100002_warehouse_data.sql', '202612100005_demo_import.sql', '202612100006_sale_cost_snapshots.sql']) {
     await psql('-f', join(__dirname, '../supabase/migrations', migration));
   }
   const store = '10000000-0000-4000-8000-000000000001';
@@ -52,7 +52,7 @@ test('real PostgreSQL isolates snapshots and serializes catalog changes with leg
   const query = async (action, data) => JSON.parse(await psql('-c', `set role service_role; ${call(action, data)}`));
   const legacyState = (await query('read', employeeAuth)).state;
   const next = applyOperation(legacyState, 'employee', 'sale', { boxId: '7', productId: product.id, quantity: 2, unitCents: 800 });
-  const sale = { ...employeeAuth, revision: 0, role: 'employee', operation: 'sale', state: next };
+  const sale = { ...employeeAuth, api_generation: 2, revision: 0, role: 'employee', operation: 'sale', state: next };
   const committed = await query('commit', sale);
   assert.equal(committed.revision, 1);
   assert.equal(committed.state.movements.at(-1).unitCostCents, undefined);
@@ -83,12 +83,12 @@ test('real PostgreSQL isolates snapshots and serializes catalog changes with leg
     update public.ws_store_data set catalog=${literal([{ ...product, costCents: 3000 }])}, revision=revision+1 where store_id='${store}';
     commit;`);
   await locked;
-  const competing = query('commit', { ...employeeAuth, operation: 'sale', role: 'employee', revision: legacyRead.revision, state: nextSale });
+  const competing = query('commit', { ...employeeAuth, api_generation: 2, operation: 'sale', role: 'employee', revision: legacyRead.revision, state: nextSale });
   const [, rejected] = await Promise.all([finished, competing]);
   assert.equal(rejected.conflict, true);
   const current = await query('read', employeeAuth);
   const retry = applyOperation(current.state, 'employee', 'sale', { boxId: '7', productId: product.id, quantity: 1, unitCents: 800 });
-  await query('commit', { ...employeeAuth, operation: 'sale', role: 'employee', revision: current.revision, state: retry });
+  await query('commit', { ...employeeAuth, api_generation: 2, operation: 'sale', role: 'employee', revision: current.revision, state: retry });
   const costs = (await query('summary', ownerAuth)).unitCosts;
   assert.equal(costs[next.movements.at(-1).id], 500);
   assert.equal(costs[retry.movements.at(-1).id], 3000);

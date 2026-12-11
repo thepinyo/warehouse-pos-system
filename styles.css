@@ -22,6 +22,7 @@ body{background:linear-gradient(145deg,#f8fbfa,#eef4f3)}.workspace .canvas-area{
 .receiving-panel .receive-mode-picker{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:12px}.receiving-panel .receive-mode-picker button{min-height:44px;border:1px solid #dfece5;border-radius:8px;background:#fff;color:#52786c;font-size:12px;font-weight:700}.receiving-panel .receive-mode-picker button[aria-pressed=true]{background:#e8f4ee;color:#17685d;border-color:#70b39a}.receiving-panel .receive-mode-picker button:disabled{background:#f4f6f5;color:#98a69f;cursor:not-allowed}.receiving-panel #receive-product-summary{border:1px solid #dfece5;border-radius:8px;background:#f8fbf9;padding:10px}
 
 .mobile-workspace-links,.mobile-return-to-canvas,.mobile-canvas-help,.mobile-nav-label,.page-nav .mobile-tab,.prototype-note-compact,.mobile-view-icon,.mobile-workflow-switch,.mobile-placement-action{display:none}
+.brand-logo{display:block;width:auto;height:56px;max-width:min(160px,45vw);object-fit:contain}
 @media(max-width:700px){
   body{overflow-wrap:anywhere}
   .topbar{height:auto;min-height:64px;padding:10px max(16px,env(safe-area-inset-right)) 10px max(16px,env(safe-area-inset-left));gap:10px;flex-wrap:wrap}
@@ -29,6 +30,7 @@ body{background:linear-gradient(145deg,#f8fbfa,#eef4f3)}.workspace .canvas-area{
   .brand strong{font-size:15px}
   .brand small,.prototype-tag{display:none}
   .brand-icon{width:34px;height:34px}
+  .brand-logo{height:42px;max-width:42vw}
   .top-actions{gap:8px;flex-wrap:wrap}
   .topbar .account-link{display:inline-flex;align-items:center;min-height:44px;font-size:12px}
   main{padding:18px max(14px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))}
@@ -148,6 +150,7 @@ body{background:linear-gradient(145deg,#f8fbfa,#eef4f3)}.workspace .canvas-area{
   body:has(.page-nav) .topbar .top-actions{display:none}
   body:has(.page-nav) .topbar{width:max-content;max-width:100%;min-height:0;margin:8px 0 0 max(12px,env(safe-area-inset-left));padding:5px 9px;background:#fff;border:1px solid #e1ece6;border-radius:10px;box-shadow:0 3px 12px #204a3512}
   body:has(.page-nav) .brand{gap:7px}
+  body:has(.page-nav) .brand-logo{height:34px;max-width:120px}
   body:has(.page-nav) .brand-icon{width:26px;height:26px;border-radius:7px;font-size:18px}
   body:has(.page-nav) .brand strong{font-size:13px}
   body:has(.page-nav) .brand small{display:none}
