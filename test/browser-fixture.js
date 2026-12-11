@@ -15,7 +15,7 @@ async function main() {
   const origin = `http://127.0.0.1:${port}`;
   const db = new PGlite();
   await db.exec('create role anon; create role authenticated; create role service_role;');
-  for (const migration of ['202612100001_account_foundation.sql', '202612100002_warehouse_data.sql', '202612100003_system_admin_management.sql', '202612100004_admin_bootstrap.sql', '202612100005_demo_import.sql']) {
+  for (const migration of ['202612100001_account_foundation.sql', '202612100002_warehouse_data.sql', '202612100003_system_admin_management.sql', '202612100004_admin_bootstrap.sql', '202612100005_demo_import.sql', '202612100006_sale_cost_snapshots.sql']) {
     await db.exec(readFileSync(join(__dirname, '../supabase/migrations', migration), 'utf8'));
   }
   const rpc = async (action, data) => {
@@ -30,7 +30,7 @@ async function main() {
   };
   const hash = value => createHash('sha256').update(value).digest('hex');
   const users = {};
-  for (const user of ['admin', 'owner', 'employee', 'assistant', 'outsider']) {
+  for (const user of ['admin', 'owner', 'manager', 'employee', 'assistant', 'outsider']) {
     const session = randomBytes(32).toString('base64url'), csrf = randomBytes(32).toString('base64url');
     users[user] = { session, csrf, auth: { session_hash: hash(session), csrf_hash: hash(csrf) } };
     await rpc('session_create', { subject: user, name: user, token_hash: hash(session), csrf_hash: hash(csrf) });
@@ -43,7 +43,7 @@ async function main() {
   const emptyStore = await rpc('register_store', { ...users.owner.auth, name: 'ร้านว่างสำหรับทดสอบคัดลอก' });
   await rpc('approve_store', { ...users.admin.auth, store_id: emptyStore.id });
   await rpc('create_warehouse', { ...users.owner.auth, store_id: emptyStore.id, name: 'โกดังว่าง' });
-  for (const [user, role] of [['employee', 'employee'], ['assistant', 'assistant_manager']]) {
+  for (const [user, role] of [['employee', 'employee'], ['assistant', 'assistant_manager'], ['manager', 'manager']]) {
     await rpc('create_invite', { ...users.owner.auth, store_id: store.id, role, warehouse_ids: [first.id], invite_hash: user });
     await rpc('accept_invite', { ...users[user].auth, invite_hash: user });
   }
@@ -69,7 +69,8 @@ async function main() {
     ['/system-users.html', ['system-users.html', 'text/html; charset=utf-8']],
     ['/app.js', ['app.js', 'text/javascript; charset=utf-8']], ['/home.js', ['home.js', 'text/javascript; charset=utf-8']], ['/account.js', ['account.js', 'text/javascript; charset=utf-8']],
     ['/system-users.js', ['system-users.js', 'text/javascript; charset=utf-8']],
-    ['/model.js', ['model.js', 'text/javascript; charset=utf-8']], ['/styles.css', ['styles.css', 'text/css; charset=utf-8']]
+    ['/model.js', ['model.js', 'text/javascript; charset=utf-8']], ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],
+    ['/zxing.min.js', ['node_modules/@zxing/library/umd/index.min.js', 'text/javascript; charset=utf-8']]
   ]);
   const server = http.createServer(async (req, res) => {
     try {
@@ -99,7 +100,7 @@ async function main() {
       // The embedded browser rejects Secure cookies on HTTP loopback; rename only in this test harness.
       let output = ['home.js', 'app.js', 'account.js', 'system-users.js'].includes(asset[0]) ? contents.toString().replaceAll('__Host-ws-csrf=', 'fixture-ws-csrf=') : contents;
       if (['index.html', 'workspace.html', 'account.html', 'system-users.html'].includes(asset[0])) {
-        output = contents.toString().replace('<body>', '<body><div style="background:#fff0c2;padding:10px;text-align:center">ข้อมูลทดสอบในเครื่องเท่านั้น · ไม่ใช่การเข้าสู่ระบบ LINE จริง · ข้อมูลจะหายเมื่อปิด fixture · ทดลองบทบาท: <a href="/fixture/login?user=admin">ผู้ดูแลระบบ</a> · <a href="/fixture/login?user=owner">เจ้าของ</a> · <a href="/fixture/login?user=assistant">ผู้ช่วย</a> · <a href="/fixture/login?user=employee">พนักงาน</a></div>');
+        output = contents.toString().replace('<body>', '<body><details style="width:max-content;max-width:100%;margin:8px 12px 0;padding:5px 8px;border-radius:8px;background:#fff0c2;font:12px system-ui;color:#523d00"><summary style="cursor:pointer">ข้อมูลทดสอบในเครื่อง · เปลี่ยนบทบาท</summary><p style="margin:6px 0">ไม่ใช่ LINE จริง · ข้อมูลหายเมื่อปิด fixture</p><a href="/fixture/login?user=admin">ผู้ดูแลระบบ</a> · <a href="/fixture/login?user=owner">เจ้าของ</a> · <a href="/fixture/login?user=manager">ผู้จัดการ</a> · <a href="/fixture/login?user=assistant">ผู้ช่วย</a> · <a href="/fixture/login?user=employee">พนักงาน</a></details>');
       }
       res.writeHead(200, { 'Content-Type': asset[1], 'Cache-Control': 'no-store' }).end(output);
     } catch (error) { console.error(error); res.writeHead(500).end('fixture error'); }

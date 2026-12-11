@@ -2,7 +2,7 @@
 <html lang="th">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f5f6f8">
   <title>Warehouse Studio — ออกแบบโกดัง</title>
   <link rel="stylesheet" href="styles.css">
@@ -12,23 +12,55 @@
 <body>
   <header class="topbar">
     <div class="brand"><div class="brand-icon">◈</div><div><strong>warehouse<span>studio</span></strong><small>พื้นที่ออกแบบโกดังของคุณ</small></div></div>
-    <div class="top-actions"><a class="account-link" href="index.html?choose=1">เปลี่ยนโกดัง</a><a class="account-link" href="account.html">บัญชีร้านค้า</a><span class="prototype-tag"><span></span> PROTOTYPE</span><button class="button button-outline" id="reset-btn" disabled>↺ <span>เริ่มต้นใหม่</span></button></div>
+    <div class="top-actions"><button type="button" class="button button-outline" id="dashboard-home" hidden>⌂ หน้าหลัก</button><a class="account-link" href="index.html?choose=1">เปลี่ยนโกดัง</a><a class="account-link" href="account.html">บัญชีร้านค้า</a><span class="prototype-tag"><span></span> PROTOTYPE</span><button class="button button-outline" id="reset-btn" disabled>↺ <span>เริ่มต้นใหม่</span></button></div>
   </header>
   <main hidden>
     <div class="page-heading">
       <div><div class="eyebrow">WAREHOUSE PLANNER <span>/</span> พื้นที่ทำงาน</div><h1>ออกแบบโกดังของคุณ <span>✦</span></h1><p>วางแผนพื้นที่ จัดวางชั้นวางและสินค้า ในมุมมองที่เข้าใจง่าย</p></div>
-      <div class="saved-status" id="save-status"><span>●</span> บันทึกอัตโนมัติ</div>
+      <div class="saved-status" id="save-status" role="status"><span>●</span> บันทึกอัตโนมัติ</div>
     </div>
     <nav class="page-nav" aria-label="หน้าการทำงาน">
-      <button type="button" data-page="structure" aria-pressed="true">▤ โครงสร้างโกดัง</button>
-      <button type="button" data-page="placement" aria-pressed="false">▣ จัดวางกล่องสินค้า</button>
-      <button type="button" data-page="search" aria-pressed="false">⌕ ค้นหาและเบิกสินค้า</button>
-      <button type="button" data-page="receiving" aria-pressed="false">⇩ รับสินค้าเข้า</button>
+      <button type="button" class="mobile-tab" id="mobile-home" aria-pressed="false" aria-label="หน้าหลัก">⌂<br>หน้าหลัก</button>
+      <button type="button" data-page="structure" aria-pressed="true" aria-label="โครงสร้างโกดัง"><span class="desktop-nav-label">▤ โครงสร้างโกดัง</span><span class="mobile-nav-label" aria-hidden="true">▤ โครงสร้าง<br>โกดัง</span></button>
+      <button type="button" data-page="placement" class="desktop-placement-tab" aria-pressed="false" aria-label="จัดวางกล่องสินค้า"><span class="desktop-nav-label">▣ จัดวางกล่องสินค้า</span><span class="mobile-nav-label" aria-hidden="true">▣ จัดวาง<br>กล่องสินค้า</span></button>
+      <button type="button" data-page="search" aria-pressed="false" aria-label="ค้นหาและเบิกสินค้า"><span class="desktop-nav-label">⌕ ค้นหาและเบิกสินค้า</span><span class="mobile-nav-label" aria-hidden="true">⌕ ค้นหา<br>สินค้า</span></button>
+      <button type="button" data-page="receiving" aria-pressed="false" aria-label="รับสินค้าเข้า"><span class="desktop-nav-label">⇩ รับสินค้าเข้า</span><span class="mobile-nav-label" aria-hidden="true">⇩ รับสินค้า<br>เข้าโกดัง</span></button>
+      <button type="button" class="mobile-tab" id="mobile-menu-button" aria-label="เมนูเพิ่มเติม" aria-haspopup="dialog" aria-controls="mobile-menu" aria-expanded="false">☰<br>เมนู</button>
     </nav>
-    <p class="prototype-note" role="status"><strong>โหมดทดลองในเครื่อง · ไม่มีระบบเข้าสู่ระบบหรือกำหนดสิทธิ</strong> ข้อมูลเก็บเฉพาะในเบราว์เซอร์นี้ ไม่ใช่ข้อมูลร่วมของร้านค้า · ซื้อ/ขาย/เบิกเป็นเพียงบันทึกทดลอง ไม่มีการชำระเงินจริง</p>
+    <div class="mobile-workflow-switch" role="group" aria-label="เลือกการจัดการโกดัง" hidden>
+      <button type="button" data-page="structure" aria-pressed="false">▤ จัดการโครงสร้าง</button>
+      <button type="button" data-page="placement" aria-pressed="false">▣ จัดวางกล่องสินค้า</button>
+    </div>
+    <dialog id="mobile-menu" aria-labelledby="mobile-menu-title">
+      <div class="mobile-menu-heading"><h2 id="mobile-menu-title">เมนูเพิ่มเติม</h2><button type="button" id="mobile-menu-close" aria-label="ปิดเมนู">✕</button></div>
+      <button type="button" id="mobile-placement">▣ จัดวางกล่องสินค้า</button>
+      <a href="index.html?choose=1">⇄ เปลี่ยนโกดัง</a>
+      <a href="account.html">◉ บัญชีร้านค้าและออกจากระบบ</a>
+      <button type="button" id="mobile-reset" hidden>↺ เริ่มต้นผังใหม่</button>
+    </dialog>
+    <p class="prototype-note" role="status"><span class="prototype-note-full"><strong>โหมดทดลองในเครื่อง · ไม่มีระบบเข้าสู่ระบบหรือกำหนดสิทธิ</strong> ข้อมูลเก็บเฉพาะในเบราว์เซอร์นี้ ไม่ใช่ข้อมูลร่วมของร้านค้า · ซื้อ/ขาย/เบิกเป็นเพียงบันทึกทดลอง ไม่มีการชำระเงินจริง</span><span class="prototype-note-compact">ข้อมูลทดลองในเครื่อง · ไม่มีระบบสิทธิ</span></p>
     <div class="content-layout">
+    <section class="dashboard" id="dashboard" aria-labelledby="dashboard-title" hidden>
+      <div class="dashboard-heading"><div><div class="section-kicker">WAREHOUSE OVERVIEW</div><h2 id="dashboard-title">ภาพรวมโกดัง</h2><p id="dashboard-as-of" class="dashboard-note" role="status">กำลังโหลดข้อมูล</p></div>
+        <div class="dashboard-actions"><button type="button" class="button button-outline" id="dashboard-search">⌕ ค้นหาสินค้า</button><button type="button" class="button dashboard-primary" id="dashboard-edit">✎ แก้ไขโครงสร้าง</button><button type="button" class="button button-outline mobile-placement-action" id="dashboard-placement">▣ จัดวางกล่องสินค้า</button></div>
+      </div>
+      <p class="dashboard-note" id="dashboard-edit-note" hidden>บัญชีนี้ดูผังได้ แต่ไม่มีสิทธิแก้ไขโครงสร้าง</p>
+      <div class="dashboard-metrics">
+        <article class="dashboard-metric"><span>สินค้าในโกดัง</span><strong id="dashboard-stock">—</strong><small id="dashboard-stock-note">กำลังโหลด</small></article>
+        <article class="dashboard-metric"><span>บันทึกขายวันนี้</span><strong id="dashboard-sold">—</strong><small>จำนวนชิ้นจากรายการขายที่บันทึก</small></article>
+        <article class="dashboard-metric"><span>ยอดขายที่บันทึกวันนี้</span><strong id="dashboard-revenue">—</strong><small>ราคาขาย × จำนวนที่บันทึก</small></article>
+        <article class="dashboard-metric" id="dashboard-cogs-card"><span>ต้นทุนขายที่บันทึกวันนี้</span><strong id="dashboard-cogs">—</strong><small id="dashboard-cogs-note">กำลังโหลด</small></article>
+        <article class="dashboard-metric" id="dashboard-profit-card"><span>กำไรจากยอดที่บันทึกวันนี้</span><strong id="dashboard-profit">—</strong><small id="dashboard-profit-note">กำลังโหลด</small></article>
+      </div>
+      <p class="dashboard-note">ยอดรายวันใช้เวลา Asia/Bangkok · เฉพาะรายการที่บันทึกไว้ รวมประวัติที่นำเข้าและอาจไม่ครบ ไม่ใช่ยอดรับรองทางบัญชี</p>
+    </section>
     <div class="workspace">
-      <aside class="panel tools-panel">
+      <nav class="mobile-workspace-links" aria-label="ไปยังส่วนของผัง">
+        <a href="#canvas-panel">ผังโกดัง</a>
+        <a href="#tools-panel">เครื่องมือและรายการ</a>
+        <a href="#properties-panel">ตั้งค่า / แก้ไข</a>
+      </nav>
+      <aside class="panel tools-panel" id="tools-panel" tabindex="-1">
         <div class="panel-heading"><div><div class="section-kicker">ELEMENTS</div><h2>องค์ประกอบ</h2></div><span class="count-badge">01</span></div>
         <p class="panel-description">เลือกสิ่งที่ต้องการ แล้วคลิกช่องว่างเพื่อจัดวาง</p>
         <div class="tool-group-label">เครื่องมือ</div>
@@ -39,12 +71,18 @@
           <button class="tool" data-tool="product"><span class="tool-icon product-icon">▣</span><span><strong>สินค้า / พาเลท</strong><small>เพิ่มบนพื้นหรือชั้นวาง</small></span><span class="tool-arrow">＋</span></button>
           <button class="tool" data-tool="structure"><span class="tool-icon structure-icon">▥</span><span><strong>โครงสร้าง</strong><small>เสา ผนัง หรือสิ่งกีดขวาง</small></span><span class="tool-arrow">＋</span></button>
         </div>
+        <a class="mobile-return-to-canvas" href="#canvas-panel">↑ กลับไปที่ผังโกดัง</a>
         <div class="tip-card"><div class="tip-icon">✳</div><div><strong>เริ่มต้นง่าย ๆ</strong><p>เลือกองค์ประกอบทางด้านบน แล้วคลิกช่องว่างบนผังเพื่อเพิ่มลงในโกดัง</p></div></div>
         <div class="legend"><div class="tool-group-label">สัญลักษณ์บนผัง</div><div><i class="dot dot-shelf"></i> ชั้นวาง <i class="dot dot-product"></i> สินค้า <i class="dot dot-structure"></i> โครงสร้าง</div></div>
         <section id="structure-items" class="structure-items" aria-labelledby="structure-items-title"><div class="tool-group-label" id="structure-items-title">รายการองค์ประกอบ</div><p class="field-note">เลือกจากรายการเพื่อแก้ไขบนผัง</p><div id="structure-items-list"></div></section>
       </aside>
-      <section class="canvas-panel">
-        <div class="canvas-header"><div><div class="section-kicker">YOUR WORKSPACE</div><h2 id="canvas-title">โกดังของฉัน <span>⌄</span></h2><p id="canvas-subtitle">มุมมอง Isometric · 8 × 8 ช่อง</p></div><div class="view-picker" role="group" aria-label="เลือกมุมมอง"><button type="button" data-view="isometric" aria-pressed="true">Isometric</button><button type="button" data-view="front" aria-pressed="false">ด้านหน้า</button><button type="button" data-view="side" aria-pressed="false">ด้านข้าง</button><button type="button" data-view="top" aria-pressed="false">ด้านบน</button></div></div>
+      <section class="canvas-panel" id="canvas-panel" tabindex="-1">
+        <div class="canvas-header"><div><div class="section-kicker">YOUR WORKSPACE</div><h2 id="canvas-title">โกดังของฉัน <span>⌄</span></h2><p id="canvas-subtitle">มุมมอง Isometric · 8 × 8 ช่อง</p></div><div class="view-picker" role="group" aria-label="เลือกมุมมอง">
+          <button type="button" data-view="isometric" aria-pressed="true" aria-label="มุมมอง Isometric"><span class="desktop-view-label">Isometric</span><svg class="mobile-view-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 7v10l9 5 9-5V7L12 2Zm-9 5 9 5 9-5M12 12v10"/></svg></button>
+          <button type="button" data-view="front" aria-pressed="false" aria-label="มุมมองด้านหน้า"><span class="desktop-view-label">ด้านหน้า</span><svg class="mobile-view-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3zM3 9h18M3 15h18M8 4v16M16 4v16"/></svg></button>
+          <button type="button" data-view="side" aria-pressed="false" aria-label="มุมมองด้านข้าง"><span class="desktop-view-label">ด้านข้าง</span><svg class="mobile-view-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v16H6zM6 9h12M6 15h12M12 4v16"/></svg></button>
+          <button type="button" data-view="top" aria-pressed="false" aria-label="มุมมองด้านบน"><span class="desktop-view-label">ด้านบน</span><svg class="mobile-view-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h18v18H3zM9 3v18M15 3v18M3 9h18M3 15h18"/></svg></button>
+        </div></div>
         <div id="location-card" class="location-card" role="status" aria-live="polite" hidden><span class="location-card-icon" aria-hidden="true">⌖</span><div><strong id="location-card-product"></strong><span id="location-card-details"></span></div></div>
         <div class="canvas-area" id="canvas-area">
           <div class="canvas-hint" id="canvas-hint"><span>↖</span> คลิกเพื่อแก้ไข · ลากเพื่อย้าย</div>
@@ -61,9 +99,9 @@
           <div id="product-tooltip" class="product-tooltip" role="tooltip" hidden></div>
           <div class="canvas-footer"><span><i></i> พื้นที่โกดัง</span><span id="canvas-size">8 × 8 ช่อง</span></div>
         </div>
-        <div class="canvas-bottom"><div><span class="help-circle">?</span> <strong>วิธีใช้งาน</strong> <span>คลิกวาง · ลากย้าย · คลิกวัตถุเพื่อแก้ไข</span></div><span>ISOMETRIC VIEW <b>✳</b></span></div>
+        <div class="canvas-bottom"><div><span class="help-circle">?</span> <strong>วิธีใช้งาน</strong> <span class="desktop-canvas-help">คลิกวาง · ลากย้าย · คลิกวัตถุเพื่อแก้ไข</span><span class="mobile-canvas-help">แตะเพื่อเลือก · ลากเพื่อย้าย · ใช้สองนิ้วซูมหรือเลื่อนซ้ายขวาเพื่อหมุน</span></div><span>ISOMETRIC VIEW <b>✳</b></span></div>
       </section>
-      <aside class="panel properties-panel">
+      <aside class="panel properties-panel" id="properties-panel" tabindex="-1">
         <div class="panel-heading"><div><div class="section-kicker">PROPERTIES</div><h2 id="properties-title">ตั้งค่าโกดัง</h2></div><span class="count-badge">02</span></div>
         <p class="panel-description" id="properties-description">ปรับแต่งพื้นที่ให้เหมาะกับการใช้งานของคุณ</p>
         <div id="warehouse-properties">
@@ -114,6 +152,7 @@
           <button class="button button-delete" id="delete-btn">⌫ &nbsp; ลบองค์ประกอบ</button>
           <button class="back-link" id="deselect-btn">← กลับไปตั้งค่าโกดัง</button>
         </div>
+        <a class="mobile-return-to-canvas" href="#canvas-panel">↑ กลับไปที่ผังโกดัง</a>
         <div class="summary-card"><div><span>ภาพรวมพื้นที่</span><strong id="object-count">0</strong><small>องค์ประกอบ</small></div><div class="summary-art">▦</div></div>
       </aside>
     </div>
@@ -152,22 +191,38 @@
     </div>
     <section class="panel receiving-panel" id="receiving-page" hidden>
       <div class="section-kicker">STOCK RECEIVING</div><h2>รับสินค้าเข้าโกดัง</h2>
-      <p class="panel-description">สแกนหรือพิมพ์บาร์โค้ด เลือกกล่องเป้าหมาย และบันทึกจำนวนกับต้นทุน</p>
+      <p class="panel-description">เลือกสินค้าเดิมในแค็ตตาล็อก หรือสร้างสินค้าใหม่ก่อนบันทึกรับเข้า</p>
       <div class="receiving-layout">
         <form id="receiving-form" class="catalog-form">
-          <label for="receive-barcode">บาร์โค้ด *</label><input id="receive-barcode" maxlength="80" required placeholder="พิมพ์หรือสแกนบาร์โค้ด">
+          <div class="receive-mode-picker" role="group" aria-label="เลือกรูปแบบรับสินค้า">
+            <button type="button" id="receive-existing-mode" aria-pressed="true">รับสินค้าเดิม</button>
+            <button type="button" id="receive-new-mode" aria-pressed="false">รับสินค้าใหม่</button>
+          </div>
+          <p id="receive-new-permission-note" class="field-note" role="status" hidden>การสร้างสินค้าใหม่ทำได้โดยเจ้าของ ผู้จัดการ หรือผู้ดูแลระบบ คุณยังรับสินค้าเดิมจากแค็ตตาล็อกได้</p>
+          <label id="receive-barcode-label" for="receive-barcode">ค้นหาสินค้าเดิมด้วยชื่อ, SKU หรือบาร์โค้ด</label><input id="receive-barcode" type="search" maxlength="80" placeholder="ค้นหาหรือพิมพ์บาร์โค้ด">
           <div class="catalog-actions"><button type="button" class="catalog-action" id="scan-start">เปิดกล้องสแกน</button><button type="button" class="catalog-action" id="scan-stop" hidden>หยุดกล้อง</button><label class="catalog-action file-button" for="scan-image">อ่านจากรูปรหัส</label><input id="scan-image" type="file" accept="image/png,image/jpeg,image/webp" hidden></div>
           <p id="scan-status" class="field-note" role="status">พิมพ์บาร์โค้ดได้หากอุปกรณ์ไม่รองรับการสแกน</p>
           <video id="scan-video" playsinline muted hidden></video>
-          <p id="receive-match" class="stock-hint">พิมพ์บาร์โค้ดเพื่อค้นหาสินค้า</p>
-          <div id="receive-new-fields"><label for="receive-name">ชื่อสินค้าใหม่ *</label><input id="receive-name" maxlength="80"><label for="receive-sku">SKU สินค้าใหม่</label><input id="receive-sku" maxlength="40"><label for="receive-details">รายละเอียดสินค้าใหม่</label><textarea id="receive-details" maxlength="500" rows="2"></textarea><label for="receive-sale-price">ราคาขายสินค้าใหม่ (บาท)</label><input id="receive-sale-price" type="number" min="0" max="999999999.99" step="0.01" value="0"></div>
+          <section id="receive-existing-fields">
+            <label for="receive-product">เลือกสินค้าเดิม *</label><select id="receive-product" required></select>
+            <p id="receive-existing-status" class="stock-hint" role="status"></p>
+            <p id="receive-product-summary" class="stock-line" hidden></p>
+          </section>
+          <section id="receive-new-fields" hidden>
+            <p id="receive-match" class="stock-hint" role="status">ระบุบาร์โค้ดเพื่อตรวจสอบสินค้าซ้ำ</p>
+            <label for="receive-name">ชื่อสินค้าใหม่ *</label><input id="receive-name" maxlength="80">
+            <label for="receive-sku">SKU สินค้าใหม่</label><input id="receive-sku" maxlength="40">
+            <label for="receive-details">รายละเอียดสินค้าใหม่</label><textarea id="receive-details" maxlength="500" rows="2"></textarea>
+            <label for="receive-sale-price">ราคาขายสินค้าใหม่ (บาท) *</label><input id="receive-sale-price" type="number" min="0" max="999999999.99" step="0.01" value="0">
+          </section>
           <label for="receive-box">กล่องเป้าหมาย *</label><select id="receive-box" required></select>
+          <p id="receive-box-status" class="field-note" role="status"></p>
           <div class="field-row"><div><label for="receive-quantity">จำนวน *</label><input id="receive-quantity" type="number" min="1" max="999999999" step="1" required></div><div id="receive-cost-field"><label for="receive-cost">ต้นทุนต่อหน่วย (บาท) *</label><input id="receive-cost" type="number" min="0" max="999999999.99" step="0.01" value="0" required></div></div>
           <label for="receive-notes">รายละเอียดการรับ</label><textarea id="receive-notes" maxlength="500" rows="3"></textarea>
           <label for="receive-photo">รูปประกอบการรับ (ถ่ายภาพหรือเลือกไฟล์ สูงสุด 200 KB)</label><input id="receive-photo" type="file" accept="image/png,image/jpeg,image/webp" capture="environment">
           <button type="submit" id="receive-save" class="button catalog-submit">บันทึกการรับสินค้า</button>
         </form>
-        <div class="stock-history"><h3>ประวัติการเคลื่อนไหว</h3><p class="field-note">ยอดและรายการบันทึกพร้อมกันบนอุปกรณ์นี้</p><div id="movement-history"></div></div>
+        <div class="stock-history"><h3>ประวัติการเคลื่อนไหว</h3><p class="field-note">ยอดและประวัติบันทึกพร้อมกัน</p><div id="movement-history"></div></div>
       </div>
     </section>
     <footer><span>WAREHOUSE STUDIO <b>✳</b> ออกแบบพื้นที่ให้เป็นไปได้มากกว่า</span><span>สร้างพื้นที่ในแบบของคุณ</span></footer>

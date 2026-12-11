@@ -9,11 +9,33 @@ const { PGlite } = require('@electric-sql/pglite');
 const { createHandler } = require('../server/account-api');
 const M = require('../model');
 
+test('warehouse API does not expose restricted snapshot maps', async () => {
+  const session = 'S'.repeat(43), csrf = 'C'.repeat(43);
+  const warehouseId = '89c9947a-9532-4c44-9d73-c62cebe38ada';
+  const state = { ...M.sample(), catalog: [], movements: [] };
+  const read = async role => {
+    const handler = createHandler({ origin: 'https://example.test' }, async action => {
+      assert.equal(action, 'warehouse_summary');
+      return { revision: 7, role, state, ...(role === 'owner' ? { unitCosts: { 'private-id': 500 } } : {}) };
+    });
+    const response = await handler(new Request('https://example.test/api/warehouse-data/read', {
+      method: 'POST', headers: { origin: 'https://example.test', 'content-type': 'application/json',
+        cookie: `__Host-ws-session=${session}; __Host-ws-csrf=${csrf}`, 'x-csrf-token': csrf },
+      body: JSON.stringify({ warehouseId })
+    }));
+    return { status: response.status, body: await response.json() };
+  };
+  const owner = await read('owner');
+  assert.equal(owner.status, 200);
+  assert.equal(owner.body.unitCosts, undefined);
+  assert.doesNotMatch(JSON.stringify((await read('employee')).body), /unitCosts|cogsCents|profitCents/);
+});
+
 test('warehouse API enforces scope, roles, stock and optimistic concurrency', async () => {
   const db = new PGlite();
   try {
     await db.exec('create role anon; create role authenticated; create role service_role;');
-    for (const migration of ['202612100001_account_foundation.sql', '202612100002_warehouse_data.sql']) {
+    for (const migration of ['202612100001_account_foundation.sql', '202612100002_warehouse_data.sql', '202612100006_sale_cost_snapshots.sql']) {
       await db.exec(readFileSync(join(__dirname, '../supabase/migrations', migration), 'utf8'));
     }
     const rpc = async (action, data) => {
@@ -92,12 +114,21 @@ test('warehouse API enforces scope, roles, stock and optimistic concurrency', as
     assert.equal((await apply('employee', rev, 'layout', { layout })).status, 403);
     assert.equal((await apply('employee', rev, 'catalog', { product })).status, 403);
     assert.equal((await apply('assistant', rev, 'catalog', { product })).status, 403);
+    assert.equal((await apply('employee', rev, 'receive_new', {
+      product: { ...product, id: undefined, barcode: 'new-employee' }, boxId: '8', quantity: 1
+    })).status, 403);
     assert.equal((await read('manager')).body.state.catalog[0].costCents, 500);
     response = await apply('employee', rev, 'purchase', { boxId: '7', productId: id, quantity: 5 });
     assert.equal(response.status, 200);
     assert.equal(response.body.state.catalog[0].costCents, undefined);
     assert.equal(response.body.state.movements[0].unitCents, undefined);
-    assert.equal((await read('employee')).body.state.catalog[0].costCents, undefined);
+    assert.equal(response.body.dashboard.financial, undefined);
+    const employeeRead = await read('employee');
+    assert.equal(employeeRead.body.state.catalog[0].costCents, undefined);
+    assert.equal(employeeRead.body.dashboard.financial, undefined);
+    assert.deepEqual(employeeRead.body.dashboard.stock, { knownQuantity: '5', unknownLocations: 0, legacyBoxes: 3 });
+    assert.equal((await read('owner', two.id)).body.dashboard.stock.knownQuantity, '1');
+    assert.equal((await read('manager')).body.dashboard.financial.cogsCents, null);
     assert.equal((await apply('assistant', rev, 'sale', { boxId: '7', productId: id, quantity: 1 })).status, 409);
     const revision = response.body.revision;
     assert.equal((await apply('employee', revision, 'issue', { boxId: '7', productId: id, quantity: 6 })).status, 400);
@@ -115,8 +146,8 @@ test('warehouse API enforces scope, roles, stock and optimistic concurrency', as
     const barrier = new Promise(resolve => { release = resolve; });
     const racingRpc = async (action, data) => {
       const result = await rpc(action, data);
-      if (action === 'warehouse_read' && ++arrivals === 2) release();
-      if (action === 'warehouse_read') await barrier;
+      if (action === 'warehouse_summary' && ++arrivals === 2) release();
+      if (action === 'warehouse_summary') await barrier;
       return result;
     };
     const raceHandler = createHandler({ origin: 'https://example.test' }, racingRpc);
@@ -140,11 +171,96 @@ test('warehouse API enforces scope, roles, stock and optimistic concurrency', as
     const coffee = created.body.state.catalog.find(item => item.barcode === '456');
     assert.equal(M.boxQuantity(created.body.state.objects.find(item => item.id === '7'), coffee.id), 4);
     assert.equal((await read('owner', two.id)).body.state.catalog.find(item => item.barcode === '456').id, coffee.id);
+    const duplicate = await apply('manager', created.body.revision, 'receive_new', {
+      product: { ...product, id: undefined, name: 'Duplicate coffee', barcode: ' 456 ' }, boxId: '8', quantity: 2
+    });
+    assert.equal(duplicate.status, 400);
+    assert.equal((await read('owner')).body.state.catalog.filter(item => item.barcode?.trim() === '456').length, 1);
+    assert.equal((await read('owner')).body.state.movements.length, 4);
     const failedNew = await apply('owner', created.body.revision, 'receive_new', {
       product: { ...product, name: 'Bad', barcode: '789' }, boxId: 'missing', quantity: 4
     });
     assert.equal(failedNew.status, 400);
     assert.equal((await read('owner')).body.state.catalog.some(item => item.barcode === '789'), false);
+    const employeeSale = await apply('employee', created.body.revision, 'sale', {
+      boxId: '7', productId: coffee.id, quantity: 2, unitCents: 2000, unitCostCents: 1, costCents: 2
+    });
+    assert.equal(employeeSale.status, 200);
+    assert.equal(employeeSale.body.state.movements.at(-1).unitCostCents, undefined);
+    assert.equal(employeeSale.body.dashboard.financial, undefined);
+    assert.doesNotMatch(JSON.stringify(employeeSale.body), /unitCostCents|costCents|cogsCents|profitCents/);
+    const saleRead = await read('owner');
+    assert.equal(saleRead.body.state.movements.at(-1).unitCostCents, undefined);
+    const firstSaleId = saleRead.body.state.movements.at(-1).id;
+    assert.equal((await db.query('select cost_unit_cents from public.ws_sale_cost_snapshots where warehouse_id = $1 and movement_id = $2', [one.id, firstSaleId])).rows[0].cost_unit_cents, 500);
+    assert.deepEqual(saleRead.body.dashboard.financial, { cogsCents: '1000', profitCents: '3000', missingCostCount: 0 });
+    const assistantSaleRead = await read('assistant');
+    assert.equal(assistantSaleRead.body.state.movements.at(-1).unitCostCents, undefined);
+    assert.doesNotMatch(JSON.stringify(assistantSaleRead.body), /unitCostCents|costCents|cogsCents|profitCents/);
+    const priceEdit = await apply('owner', saleRead.body.revision, 'catalog', { product: { ...coffee, costCents: 3000 } });
+    assert.equal(priceEdit.status, 200);
+    assert.equal(priceEdit.body.state.movements.at(-1).unitCostCents, undefined);
+    assert.deepEqual(priceEdit.body.dashboard.financial, saleRead.body.dashboard.financial);
+    let reads = 0, releaseSecondReads;
+    const secondReads = new Promise(resolve => { releaseSecondReads = resolve; });
+    const concurrentRpc = async (action, data) => {
+      const result = await rpc(action, data);
+      if (action === 'warehouse_summary') {
+        reads++;
+        if (reads === 2) releaseSecondReads();
+        await secondReads;
+      }
+      return result;
+    };
+    const concurrentHandler = createHandler({ origin: 'https://example.test' }, concurrentRpc);
+    const concurrent = async (user, operation, input) => {
+      const { session, csrf } = credentials[user];
+      return concurrentHandler(new Request('https://example.test/api/warehouse-data/apply', {
+        method: 'POST', headers: { origin: 'https://example.test', 'content-type': 'application/json',
+          cookie: `__Host-ws-session=${session}; __Host-ws-csrf=${csrf}`, 'x-csrf-token': csrf },
+        body: JSON.stringify({ warehouseId: one.id, revision: priceEdit.body.revision, operation, input })
+      }));
+    };
+    const competing = await Promise.all([
+      concurrent('employee', 'sale', { boxId: '7', productId: coffee.id, quantity: 1, unitCents: 2000, unitCostCents: 1 }),
+      concurrent('owner', 'catalog', { product: { ...coffee, costCents: 4000 } })
+    ]);
+    assert.deepEqual(competing.map(item => item.status).sort(), [200, 409]);
+    let afterCompeting = await read('owner');
+    if (competing[0].status === 409) {
+      const retried = await apply('employee', afterCompeting.body.revision, 'sale', { boxId: '7', productId: coffee.id, quantity: 1, unitCents: 2000 });
+      assert.equal(retried.status, 200);
+      afterCompeting = await read('owner');
+      assert.equal(afterCompeting.body.dashboard.financial.cogsCents, '5000');
+    } else assert.equal(afterCompeting.body.dashboard.financial.cogsCents, '4000');
+    assert.equal(afterCompeting.body.state.movements.at(-2).unitCostCents, undefined);
+    assert.equal((await read('owner', two.id)).body.dashboard.recordedSales.quantity, '0');
+    const beforeLegacy = await rpc('warehouse_read', { ...credentials.employee.auth, warehouse_id: one.id });
+    const legacyNext = require('../server/warehouse-operations').applyOperation(beforeLegacy.state, 'employee', 'sale', {
+      boxId: '7', productId: coffee.id, quantity: 1, unitCents: 2000, unitCostCents: 1
+    });
+    const legacyResult = await rpc('warehouse_commit', {
+      ...credentials.employee.auth, warehouse_id: one.id, operation: 'sale', role: 'employee',
+      revision: beforeLegacy.revision, state: legacyNext
+    });
+    assert.equal(legacyResult.state.movements.at(-1).unitCostCents, undefined);
+    const legacyRead = await rpc('warehouse_read', { ...credentials.employee.auth, warehouse_id: one.id });
+    assert.equal(legacyRead.state.movements.at(-1).unitCostCents, undefined);
+    const privateSummary = await rpc('warehouse_summary', { ...credentials.owner.auth, warehouse_id: one.id });
+    assert.equal(privateSummary.unitCosts[legacyNext.movements.at(-1).id], beforeLegacy.state.catalog.find(item => item.id === coffee.id).costCents);
+    const employeeSummary = await rpc('warehouse_summary', { ...credentials.employee.auth, warehouse_id: one.id, role: 'owner' });
+    assert.equal(employeeSummary.unitCosts, undefined);
+    const injected = structuredClone(legacyRead.state);
+    injected.movements.at(-1).unitCostCents = 1;
+    await assert.rejects(rpc('warehouse_commit', {
+      ...credentials.owner.auth, warehouse_id: one.id, operation: 'layout', role: 'owner',
+      revision: legacyRead.revision, state: injected
+    }), /ws_no_embedded_sale_cost/);
+    assert.equal((await rpc('warehouse_read', { ...credentials.owner.auth, warehouse_id: one.id })).revision, legacyRead.revision);
+    await db.exec('set role service_role');
+    await assert.rejects(db.query('select * from public.ws_sale_cost_snapshots'), /permission denied/);
+    await assert.rejects(db.query("select public.ws_warehouse_rpc_v1('read', '{}'::jsonb)"), /permission denied/);
+    await db.exec('reset role');
     await assert.rejects(rpc('warehouse_commit', {
       ...credentials.employee.auth, warehouse_id: one.id, operation: null, role: 'employee',
       revision: afterRace.body.revision, state: afterRace.body.state
@@ -183,7 +299,7 @@ test('warehouse API enforces scope, roles, stock and optimistic concurrency', as
     assert.equal((await revokeMember('admin', ownerId)).status, 400);
     assert.equal((await updateMember('owner', managerId, 'employee', [one.id])).status, 200);
     assert.equal((await read('manager')).body.state.catalog[0].costCents, undefined);
-    assert.equal((await apply('manager', created.body.revision, 'layout', { layout })).status, 403);
+    assert.equal((await apply('manager', legacyRead.revision, 'layout', { layout })).status, 403);
     assert.equal((await request('manager', '/api/warehouse-data/apply', {
       warehouseId: one.id, revision: created.body.revision, expectedRole: 'manager', operation: 'issue',
       input: { boxId: '7', productId: id, quantity: 1 }
@@ -198,7 +314,7 @@ test('warehouse API enforces scope, roles, stock and optimistic concurrency', as
     assert.equal((await revokeMember('owner', employeeId)).status, 200);
     assert.equal((await read('employee', two.id)).status, 403);
     assert.deepEqual((await rpc('me', { session_hash: credentials.employee.auth.session_hash })).stores, []);
-    assert.equal((await read('owner')).body.state.movements.length, 4);
+    assert.equal((await read('owner')).body.state.movements.length, 7);
     assert.equal((await updateMember('admin', assistantId, 'owner', [])).status, 200);
     assert.equal((await updateMember('owner', assistantId, 'employee', [one.id])).status, 403);
     const ownerRace = await Promise.all([

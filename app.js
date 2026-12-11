@@ -11,7 +11,7 @@
     return;
   }
   const online = warehouseId !== null;
-  let revision, role, confirmedState, requiresReload = false, saving = false;
+  let revision, role, confirmedState, dashboard, requiresReload = false, saving = false;
   const canEdit = () => !online || ['system_admin', 'owner', 'manager'].includes(role);
   const canCount = () => canEdit() || role === 'assistant_manager';
   const canSeeCost = () => canEdit();
@@ -37,13 +37,13 @@
   document.querySelector('main').before(recovery);
   async function loadRemote() {
     const result = await api('/api/warehouse-data/read', { warehouseId });
-    state = result.state; role = result.role; revision = result.revision;
+    state = result.state; role = result.role; revision = result.revision; dashboard = result.dashboard;
     confirmedState = structuredClone(state);
     requiresReload = false;
     recovery.hidden = true;
     document.querySelector('main').hidden = false;
     document.querySelector('main').inert = false;
-    document.querySelector('main .prototype-note').innerHTML = '<strong>ข้อมูลร้านค้าที่เข้าสู่ระบบ</strong> · ข้อมูลแยกจากเดโมในเครื่อง · ซื้อ/ขาย/เบิกเป็นบันทึกทดลอง ไม่มีการชำระเงินจริง';
+    document.querySelector('main .prototype-note').innerHTML = '<span class="prototype-note-full"><strong>ข้อมูลร้านค้าที่เข้าสู่ระบบ</strong> · ข้อมูลแยกจากเดโมในเครื่อง · ซื้อ/ขาย/เบิกเป็นบันทึกทดลอง ไม่มีการชำระเงินจริง</span><span class="prototype-note-compact">ข้อมูลร้านค้า · บันทึกทดลอง ไม่ชำระเงินจริง</span>';
     $('save-status').textContent = 'ข้อมูลจากเซิร์ฟเวอร์';
   }
   reloadButton.addEventListener('click', () => location.reload());
@@ -106,7 +106,7 @@
       recovery.hidden = false;
       try {
         const result = await api('/api/warehouse-data/apply', { warehouseId, revision, expectedRole: role, operation, input });
-        state = result.state; role = result.role; revision = result.revision; confirmedState = structuredClone(state);
+        state = result.state; role = result.role; revision = result.revision; dashboard = result.dashboard; confirmedState = structuredClone(state);
         $('save-status').textContent = 'บันทึกบนเซิร์ฟเวอร์แล้ว';
         return true;
       } catch (error) {
@@ -649,6 +649,7 @@
       }
     }
     measurement.remove();
+    if (page === 'home') layer.querySelectorAll('[tabindex]').forEach(element => { element.setAttribute('tabindex', '-1'); element.setAttribute('aria-hidden', 'true'); });
   }
   function draw() {
     const svg = $('warehouse');
@@ -686,6 +687,7 @@
     svg.append(svgElement('g', { id: 'shelf-labels' }));
     drawShelfLabels();
     updateLocationCard();
+    if (page === 'home') svg.querySelectorAll('[tabindex]').forEach(element => { element.setAttribute('tabindex', '-1'); element.setAttribute('aria-hidden', 'true'); });
   }
   function render() {
     const item = state.objects.find(object => object.id === selectedId);
@@ -703,7 +705,7 @@
     $('product-tooltip').hidden = true;
     $('properties-title').textContent = item ? 'แก้ไของค์ประกอบ' : page === 'placement' ? 'จัดวางกล่องสินค้า' : 'ตั้งค่าโกดัง';
     $('properties-description').textContent = item ? 'ปรับแต่งองค์ประกอบที่เลือกบนผัง' : page === 'placement' ? 'เลือกกล่องบนผังเพื่อจัดการสินค้า' : 'ปรับแต่งพื้นที่ให้เหมาะกับการใช้งานของคุณ';
-    $('canvas-hint').textContent = tool === 'select' ? '↖  คลิกเพื่อแก้ไข · ลากเพื่อย้าย' : tool === 'product' ? '＋  คลิกพื้นหรือชั้นวางเพื่อเพิ่มสินค้า' : `＋  คลิกช่องว่างเพื่อวาง${M.styles[tool].label}`;
+    $('canvas-hint').textContent = page === 'home' ? 'ภาพโกดังแบบอ่านอย่างเดียว · ซูมและหมุนมุมมองได้' : tool === 'select' ? '↖  คลิกเพื่อแก้ไข · ลากเพื่อย้าย' : tool === 'product' ? '＋  คลิกพื้นหรือชั้นวางเพื่อเพิ่มสินค้า' : `＋  คลิกช่องว่างเพื่อวาง${M.styles[tool].label}`;
     document.querySelectorAll('.tool').forEach(button => { button.classList.toggle('active', button.dataset.tool === tool); button.setAttribute('aria-pressed', String(button.dataset.tool === tool)); });
     if (item) {
       $('object-type').textContent = M.styles[item.type].label;
@@ -759,6 +761,7 @@
       }
     }
     draw();
+    if (page === 'home') renderDashboard();
     renderStructureItems();
     renderCatalog();
     renderReceiving();
@@ -1267,13 +1270,38 @@
     } finally { movementSaving = false; }
   });
   function renderReceiving() {
-    const boxSelect = $('receive-box'), value = boxSelect.value;
+    const boxSelect = $('receive-box'), previousBox = boxSelect.value;
+    const product = (state.catalog || []).find(item => item.id === selectedReceiveProductId);
     const placeholder = document.createElement('option'); placeholder.value = ''; placeholder.textContent = 'เลือกกล่องเป้าหมาย';
-    const boxes = state.objects.filter(M.isBox).map(box => {
+    const boxes = state.objects.filter(M.isBox).filter(box => {
+      if (receiveMode !== 'existing' || !product) return true;
+      return !(box.productIds || []).includes(product.id) || M.boxQuantity(box, product.id) !== null;
+    }).map(box => {
       const option = document.createElement('option'); option.value = box.id; option.textContent = locationDescription(box); return option;
     });
     boxSelect.replaceChildren(placeholder, ...boxes);
-    boxSelect.value = boxes.some(option => option.value === value) ? value : '';
+    boxSelect.value = boxes.some(option => option.value === previousBox) ? previousBox : '';
+    $('receive-box-status').textContent = product && !boxes.length
+      ? 'ทุกกล่องที่เชื่อมสินค้านี้ยังไม่ทราบยอด กรุณาให้ผู้มีสิทธินับยอดเริ่มต้นก่อน'
+      : !boxes.length ? 'ยังไม่มีกล่องสินค้าในโกดัง กรุณาให้ผู้มีสิทธิจัดวางกล่องก่อนรับสินค้า'
+      : product && !M.productLocations(state, product.id).length
+        ? 'สินค้านี้ยังไม่มีตำแหน่งในโกดัง เลือกกล่องเพื่อรับเข้าและเชื่อมสินค้าได้'
+        : '';
+    $('receive-new-mode').disabled = !canEdit();
+    $('receive-new-permission-note').hidden = canEdit();
+    $('receive-existing-mode').setAttribute('aria-pressed', String(receiveMode === 'existing'));
+    $('receive-new-mode').setAttribute('aria-pressed', String(receiveMode === 'new'));
+    $('receive-existing-fields').hidden = receiveMode !== 'existing';
+    $('receive-new-fields').hidden = receiveMode !== 'new';
+    $('receive-barcode-label').textContent = receiveMode === 'existing'
+      ? 'ค้นหาสินค้าเดิมด้วยชื่อ, SKU หรือบาร์โค้ด'
+      : 'บาร์โค้ดสินค้าใหม่ *';
+    $('receive-barcode').placeholder = receiveMode === 'existing' ? 'ค้นหาหรือพิมพ์บาร์โค้ด' : 'พิมพ์หรือสแกนบาร์โค้ดใหม่';
+    $('receive-barcode').required = receiveMode === 'new';
+    $('receive-product').required = receiveMode === 'existing';
+    $('receive-name').required = receiveMode === 'new' && canEdit();
+    $('receive-sale-price').required = receiveMode === 'new' && canEdit();
+    updateReceiveProducts();
     const history = $('movement-history'); history.replaceChildren();
     if (!(state.movements || []).length) { const empty = document.createElement('p'); empty.className = 'catalog-empty'; empty.textContent = 'ยังไม่มีรายการเคลื่อนไหว'; history.append(empty); }
     for (const entry of [...(state.movements || [])].reverse()) {
@@ -1289,11 +1317,60 @@
       history.append(row);
     }
   }
+  let receiveMode = 'existing', selectedReceiveProductId = '';
+  function normalizedBarcode(value) { return value.trim().toLocaleLowerCase(); }
+  function updateReceiveProducts() {
+    const query = $('receive-barcode').value.trim(), catalog = state.catalog || [];
+    const matches = query ? M.searchCatalog(state, query) : catalog;
+    const barcode = normalizedBarcode(query);
+    const exact = barcode ? catalog.filter(item => normalizedBarcode(item.barcode || '') === barcode) : [];
+    if (receiveMode === 'existing') {
+      if (exact.length === 1) selectedReceiveProductId = exact[0].id;
+      else if (exact.length > 1 || !matches.some(item => item.id === selectedReceiveProductId)) selectedReceiveProductId = '';
+      const select = $('receive-product'), placeholder = document.createElement('option');
+      placeholder.value = ''; placeholder.textContent = matches.length ? 'เลือกสินค้าเดิมจากรายการ' : 'ไม่พบสินค้าในแค็ตตาล็อก';
+      const options = matches.slice(0, 100);
+      for (const item of exact) if (!options.some(option => option.id === item.id)) options.push(item);
+      select.replaceChildren(placeholder, ...options.map(item => {
+        const option = document.createElement('option'); option.value = item.id;
+        option.textContent = `${item.name} · SKU ${item.sku || '—'} · บาร์โค้ด ${item.barcode || '—'}`;
+        return option;
+      }));
+      select.value = options.some(item => item.id === selectedReceiveProductId) ? selectedReceiveProductId : '';
+      const product = catalog.find(item => item.id === select.value);
+      selectedReceiveProductId = product?.id || '';
+      const summary = $('receive-product-summary');
+      summary.hidden = !product;
+      summary.textContent = product ? `${product.icon} ${product.name} · SKU ${product.sku || '—'} · บาร์โค้ด ${product.barcode || '—'} · รับเข้าได้แม้ยังไม่มีตำแหน่งหรือยอดเป็นศูนย์` : '';
+      $('receive-existing-status').textContent = exact.length > 1
+        ? `พบบาร์โค้ดซ้ำ ${exact.length} รายการในข้อมูลเดิม กรุณาเลือกสินค้าที่ถูกต้องจากรายการ`
+        : product ? 'ยืนยันสินค้าเดิมแล้ว · การรับเข้าจะเพิ่มยอดในกล่องที่เลือก'
+          : matches.length ? `พบ ${matches.length} รายการ${matches.length > 100 ? ' · แสดง 100 รายการแรก กรุณาค้นหาให้แคบลง' : ''} · เลือกสินค้าที่ต้องการรับเข้า`
+            : query ? 'ไม่พบสินค้าเดิม · หากต้องการสร้างสินค้า ให้เลือก “รับสินค้าใหม่” (เฉพาะผู้มีสิทธิ)' : 'ค้นหาด้วยชื่อ, SKU หรือบาร์โค้ด แล้วเลือกสินค้าเดิม';
+      if (product && canSeeCost()) $('receive-cost').value = (product.costCents / 100).toFixed(2);
+    } else {
+      $('receive-match').textContent = exact.length
+        ? `พบบาร์โค้ดนี้ในสินค้าเดิม ${exact.length} รายการ กรุณาเลือก “รับสินค้าเดิม” เพื่อป้องกันการสร้างซ้ำ`
+        : query ? 'ไม่พบบาร์โค้ดซ้ำ · กรอกข้อมูลสินค้าใหม่และรับเข้าได้' : 'ระบุบาร์โค้ดเพื่อตรวจสอบสินค้าซ้ำ';
+    }
+  }
+  function setReceiveMode(mode) {
+    if (mode === 'new' && !canEdit()) return;
+    receiveMode = mode;
+    selectedReceiveProductId = '';
+    receivingVersion++;
+    renderReceiving();
+    $('receive-barcode').focus();
+  }
+  $('receive-existing-mode').addEventListener('click', () => setReceiveMode('existing'));
+  $('receive-new-mode').addEventListener('click', () => setReceiveMode('new'));
+  $('receive-product').addEventListener('change', () => {
+    selectedReceiveProductId = $('receive-product').value;
+    renderReceiving();
+  });
   function matchBarcode() {
-    const barcode = $('receive-barcode').value.trim(), product = (state.catalog || []).find(item => item.barcode === barcode && barcode);
-    $('receive-new-fields').hidden = Boolean(product) || !canEdit();
-    $('receive-match').textContent = product ? `พบสินค้า: ${product.name} (${product.sku || 'ไม่มี SKU'})` : barcode ? (canEdit() ? 'ไม่พบสินค้า: กรอกข้อมูลเพื่อสร้างรายการใหม่' : 'ไม่พบสินค้า กรุณาให้ผู้จัดการเพิ่มสินค้า') : 'พิมพ์บาร์โค้ดเพื่อค้นหาสินค้า';
-    if (product && canSeeCost()) $('receive-cost').value = (product.costCents / 100).toFixed(2);
+    updateReceiveProducts();
+    renderReceiving();
   }
   let receivingVersion = 0;
   $('receive-barcode').addEventListener('input', matchBarcode);
@@ -1305,38 +1382,83 @@
     const cost = canSeeCost() ? priceInCents($('receive-cost').value) : undefined, sale = priceInCents($('receive-sale-price').value), notes = $('receive-notes').value.trim();
     const productName = $('receive-name').value.trim(), sku = $('receive-sku').value.trim(), details = $('receive-details').value.trim();
     const version = receivingVersion, file = $('receive-photo').files[0];
-    if (!barcode || !boxId || !$('receive-quantity').value || !Number.isSafeInteger(quantity) || quantity <= 0 || (canSeeCost() && cost === null)) { notify('ระบุบาร์โค้ด กล่อง จำนวนเต็มบวก และต้นทุนที่ถูกต้อง'); return; }
-    let product = (state.catalog || []).find(item => item.barcode === barcode);
-    if (!product && !canEdit()) { notify('ไม่พบสินค้า กรุณาให้ผู้จัดการเพิ่มสินค้า'); return; }
-    if (!product && (!productName || sale === null)) { notify('ระบุชื่อและราคาขายสำหรับสินค้าใหม่'); return; }
+    if (!boxId || !$('receive-quantity').value || !Number.isSafeInteger(quantity) || quantity <= 0 || (canSeeCost() && cost === null)) { notify('เลือกกล่อง ระบุจำนวนเต็มบวก และตรวจสอบต้นทุน'); return; }
+    let product = receiveMode === 'existing'
+      ? (state.catalog || []).find(item => item.id === selectedReceiveProductId)
+      : (state.catalog || []).find(item => normalizedBarcode(item.barcode || '') === normalizedBarcode(barcode));
+    if (receiveMode === 'existing' && !product) { notify('เลือกสินค้าเดิมจากแค็ตตาล็อกก่อนบันทึก'); return; }
+    if (receiveMode === 'new' && !canEdit()) { notify('สิทธิ์ของคุณไม่สามารถสร้างสินค้าใหม่ได้'); return; }
+    if (receiveMode === 'new' && !barcode) { notify('ระบุบาร์โค้ดสินค้าใหม่'); return; }
+    if (receiveMode === 'new' && product) { notify('บาร์โค้ดนี้มีอยู่แล้ว กรุณาเลือกโหมดรับสินค้าเดิม'); return; }
+    if (receiveMode === 'new' && (!productName || sale === null)) { notify('ระบุชื่อและราคาขายสำหรับสินค้าใหม่'); return; }
     $('receive-save').disabled = true;
     try {
       const photo = file ? await readCatalogImage(file) : '';
       if (version !== receivingVersion || page !== 'receiving') { notify('ข้อมูลการรับเปลี่ยนไป กรุณาบันทึกอีกครั้ง'); return; }
-      product = (state.catalog || []).find(item => item.barcode === barcode);
+      product = receiveMode === 'existing'
+        ? (state.catalog || []).find(item => item.id === selectedReceiveProductId)
+        : (state.catalog || []).find(item => normalizedBarcode(item.barcode || '') === normalizedBarcode(barcode));
       let next = state;
-      if (!product) {
+      if (receiveMode === 'new') {
         product = { id: newId(), name: productName, sku, barcode, details, costCents: cost, priceCents: sale, tags: [], icon: M.catalogIcons[0], image: '' };
         if (!M.validCatalogProduct(product)) { notify('ข้อมูลสินค้าใหม่ไม่ถูกต้อง'); return; }
         next = { ...state, catalog: [...(state.catalog || []), product] };
       }
-      const saved = online && next !== state
-        ? await commitState(next, 'receive_new', { product: { ...product, id: undefined }, boxId, quantity, unitCents: cost, notes, photo })
-        : await recordStock('purchase', boxId, product.id, quantity, cost ?? undefined, notes, photo, next);
+      const saved = receiveMode === 'new'
+        ? online
+          ? await commitState(next, 'receive_new', { product: { ...product, id: undefined }, boxId, quantity, unitCents: cost, notes, photo })
+          : await recordStock('purchase', boxId, product.id, quantity, cost, notes, photo, next)
+        : await recordStock('purchase', boxId, product.id, quantity, canSeeCost() ? cost ?? undefined : undefined, notes, photo);
       if (saved) {
-        if (online && next !== state) notify('บันทึกรายการและยอดสินค้าแล้ว');
-        $('receiving-form').reset(); receivingVersion++; matchBarcode(); renderReceiving();
+        if (receiveMode === 'new' && online) notify('สร้างสินค้าใหม่และบันทึกรับเข้าแล้ว');
+        $('receiving-form').reset(); selectedReceiveProductId = ''; receivingVersion++; matchBarcode(); renderReceiving();
       }
     } catch (error) { notify(error.message || 'ไม่สามารถอ่านรูปภาพได้'); }
     finally { $('receive-save').disabled = false; }
   });
   function stopCamera() {
     cameraRequest++;
-    if (scanFrame !== null) cancelAnimationFrame(scanFrame);
+    if (scanFrame !== null) clearTimeout(scanFrame);
     scanFrame = null;
     if (cameraStream) cameraStream.getTracks().forEach(track => track.stop());
     cameraStream = null; $('scan-video').srcObject = null; $('scan-video').hidden = true;
     $('scan-start').hidden = false; $('scan-stop').hidden = true;
+  }
+  let decoderLoad;
+  function loadDecoder() {
+    if (window.ZXing?.BrowserMultiFormatReader) return Promise.resolve(window.ZXing);
+    if (!decoderLoad) decoderLoad = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'zxing.min.js';
+      script.onload = () => {
+        if (window.ZXing?.BrowserMultiFormatReader) resolve(window.ZXing);
+        else { decoderLoad = null; script.remove(); reject(new Error('ไม่สามารถโหลดตัวอ่านบาร์โค้ดได้')); }
+      };
+      script.onerror = () => { decoderLoad = null; script.remove(); reject(new Error('ไม่สามารถโหลดตัวอ่านบาร์โค้ดได้')); };
+      document.head.append(script);
+    });
+    return decoderLoad;
+  }
+  async function barcodeReader() {
+    if ('BarcodeDetector' in window) {
+      try {
+        const detector = new BarcodeDetector();
+        return { detect: source => detector.detect(source) };
+      } catch (error) {
+        if (error.name !== 'NotSupportedError') throw error;
+      }
+    }
+    const ZXing = await loadDecoder();
+    const reader = new ZXing.BrowserMultiFormatReader();
+    return {
+      async detect(source) {
+        try { return [{ rawValue: reader.decode(source).getText() }]; }
+        catch (error) {
+          if (error instanceof ZXing.NotFoundException || error instanceof ZXing.ChecksumException || error instanceof ZXing.FormatException) return [];
+          throw error;
+        }
+      }
+    };
   }
   function setScannedBarcode(value) {
     if (typeof value !== 'string' || !value.trim() || value.length > 80) {
@@ -1348,67 +1470,177 @@
     $('scan-status').textContent = `อ่านบาร์โค้ดแล้ว: ${$('receive-barcode').value}`;
   }
   $('scan-start').addEventListener('click', async () => {
-    if (!('BarcodeDetector' in window)) { $('scan-status').textContent = 'เบราว์เซอร์นี้ไม่รองรับการอ่านบาร์โค้ดจากกล้อง กรุณาพิมพ์บาร์โค้ด'; return; }
-    if (!navigator.mediaDevices?.getUserMedia) { $('scan-status').textContent = 'ไม่สามารถใช้กล้องได้ ตรวจสอบ HTTPS และสิทธิ์กล้อง หรือพิมพ์บาร์โค้ด'; return; }
+    if (window.isSecureContext === false) { $('scan-status').textContent = 'กล้องต้องใช้หน้า HTTPS ที่เชื่อถือได้ หากเปิดผ่านตัวอย่างให้เปิดหน้า HTTPS โดยตรง หรือพิมพ์บาร์โค้ด'; return; }
+    if (!navigator.mediaDevices?.getUserMedia) { $('scan-status').textContent = 'เบราว์เซอร์นี้ไม่สามารถเปิดกล้องได้ กรุณาใช้ Safari ผ่าน HTTPS หรือพิมพ์บาร์โค้ด'; return; }
     stopCamera(); const request = cameraRequest;
+    $('scan-start').hidden = true; $('scan-stop').hidden = false;
+    $('scan-status').textContent = 'กำลังขอสิทธิ์ใช้กล้อง';
     try {
-      const detector = new BarcodeDetector();
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
       if (request !== cameraRequest || page !== 'receiving' || document.hidden) { stream.getTracks().forEach(track => track.stop()); return; }
       cameraStream = stream; $('scan-video').srcObject = stream; $('scan-video').hidden = false;
-      $('scan-start').hidden = true; $('scan-stop').hidden = false;
       await $('scan-video').play();
+      if (request !== cameraRequest) return;
+      const detector = await barcodeReader();
       if (request !== cameraRequest) return;
       $('scan-status').textContent = 'หันกล้องไปที่บาร์โค้ด';
       const scan = async () => {
         if (request !== cameraRequest || !cameraStream) return;
         try {
-          const codes = await detector.detect($('scan-video'));
+          const video = $('scan-video');
+          const codes = video.readyState >= 2 && video.videoWidth ? await detector.detect(video) : [];
           if (request !== cameraRequest) return;
           const code = codes.find(item => item.rawValue)?.rawValue;
           if (code) { stopCamera(); setScannedBarcode(code); return; }
-          scanFrame = requestAnimationFrame(scan);
+          scanFrame = setTimeout(scan, 200);
         } catch (error) { stopCamera(); $('scan-status').textContent = 'อ่านบาร์โค้ดจากกล้องไม่ได้ กรุณาพิมพ์หรือเลือกรูปรหัส'; }
       };
-      scanFrame = requestAnimationFrame(scan);
+      scanFrame = setTimeout(scan, 0);
     } catch (error) {
+      if (request !== cameraRequest) return;
       stopCamera();
-      $('scan-status').textContent = error.name === 'NotAllowedError' ? 'ไม่ได้รับสิทธิ์ใช้กล้อง กรุณาอนุญาตหรือพิมพ์บาร์โค้ด' : 'เปิดกล้องไม่ได้ กรุณาตรวจสอบอุปกรณ์หรือพิมพ์บาร์โค้ด';
+      $('scan-status').textContent = error.name === 'NotAllowedError' || error.name === 'SecurityError'
+        ? 'ไม่ได้รับสิทธิ์ใช้กล้อง กรุณาอนุญาตกล้องใน Safari และการตั้งค่าอุปกรณ์ หากเปิดในตัวอย่างให้ลองเปิดหน้า HTTPS โดยตรง'
+        : error.name === 'NotFoundError' || error.name === 'OverconstrainedError'
+          ? 'ไม่พบกล้องที่ใช้ได้ กรุณาตรวจสอบอุปกรณ์หรือพิมพ์บาร์โค้ด'
+          : error.message === 'ไม่สามารถโหลดตัวอ่านบาร์โค้ดได้'
+            ? 'ไม่สามารถโหลดตัวอ่านบาร์โค้ดได้ กรุณาตรวจสอบการเชื่อมต่อหรือพิมพ์บาร์โค้ด'
+            : 'เปิดกล้องหรืออ่านภาพไม่ได้ กรุณาตรวจสอบอุปกรณ์หรือพิมพ์บาร์โค้ด';
     }
   });
   $('scan-stop').addEventListener('click', () => { stopCamera(); $('scan-status').textContent = 'หยุดกล้องแล้ว'; });
   $('scan-image').addEventListener('change', async event => {
     const file = event.target.files[0]; if (!file) return;
-    if (!('BarcodeDetector' in window) || !window.createImageBitmap) { $('scan-status').textContent = 'เบราว์เซอร์นี้ไม่รองรับการอ่านจากรูปรหัส กรุณาพิมพ์บาร์โค้ด'; event.target.value = ''; return; }
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) { $('scan-status').textContent = 'เลือกรูป PNG, JPEG หรือ WebP ขนาดไม่เกิน 5 MB'; event.target.value = ''; return; }
+    const url = URL.createObjectURL(file);
     try {
-      const bitmap = await createImageBitmap(file);
-      try {
-        const codes = await new BarcodeDetector().detect(bitmap);
-        const code = codes.find(item => item.rawValue)?.rawValue;
-        if (code) setScannedBarcode(code); else $('scan-status').textContent = 'ไม่พบบาร์โค้ดในรูป กรุณาลองใหม่หรือพิมพ์เอง';
-      } finally { bitmap.close(); }
+      const image = new Image();
+      await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = reject; image.src = url; });
+      const codes = await (await barcodeReader()).detect(image);
+      const code = codes.find(item => item.rawValue)?.rawValue;
+      if (code) setScannedBarcode(code); else $('scan-status').textContent = 'ไม่พบบาร์โค้ดในรูป กรุณาลองใหม่หรือพิมพ์เอง';
     } catch (error) { $('scan-status').textContent = 'อ่านรูปรหัสไม่ได้ กรุณาลองใหม่หรือพิมพ์เอง'; }
-    event.target.value = '';
+    finally { URL.revokeObjectURL(url); event.target.value = ''; }
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden && page === 'receiving') { stopCamera(); $('scan-status').textContent = 'หยุดกล้องเมื่อออกจากหน้า'; } });
+  function renderDashboard() {
+    $('dashboard-cogs-card').hidden = !canSeeCost();
+    $('dashboard-profit-card').hidden = !canSeeCost();
+    $('dashboard-edit').disabled = !canEdit();
+    $('dashboard-edit-note').hidden = canEdit();
+    if (!dashboard) {
+      $('dashboard-stock').textContent = $('dashboard-sold').textContent = $('dashboard-revenue').textContent = '—';
+      $('dashboard-stock-note').textContent = 'ไม่สามารถแสดงยอดได้';
+      $('dashboard-cogs').textContent = $('dashboard-profit').textContent = '—';
+      $('dashboard-cogs-note').textContent = $('dashboard-profit-note').textContent = 'ไม่สามารถแสดงยอดได้';
+      return;
+    }
+    const number = value => new Intl.NumberFormat('th-TH').format(BigInt(value));
+    const money = value => {
+      const cents = BigInt(value), absolute = cents < 0n ? -cents : cents;
+      return `${cents < 0n ? '−' : ''}฿${number(absolute / 100n)}.${String(absolute % 100n).padStart(2, '0')}`;
+    };
+    $('dashboard-stock').textContent = `${number(dashboard.stock.knownQuantity)} ชิ้น`;
+    const incomplete = [];
+    if (dashboard.stock.unknownLocations) incomplete.push(`${dashboard.stock.unknownLocations} ตำแหน่งไม่ทราบยอด`);
+    if (dashboard.stock.legacyBoxes) incomplete.push(`${dashboard.stock.legacyBoxes} กล่องมียอดเดิมที่ไม่ได้แยกรายสินค้า`);
+    $('dashboard-stock-note').textContent = incomplete.length ? `ยอดที่ทราบเท่านั้น · ${incomplete.join(' · ')}` : 'ยอดสินค้าที่เชื่อมกับกล่อง';
+    $('dashboard-sold').textContent = `${number(dashboard.recordedSales.quantity)} ชิ้น`;
+    $('dashboard-revenue').textContent = money(dashboard.recordedSales.revenueCents);
+    if (dashboard.financial && canSeeCost()) {
+      const financial = dashboard.financial;
+      if (financial.cogsCents === null || financial.profitCents === null) {
+        $('dashboard-cogs').textContent = $('dashboard-profit').textContent = 'ไม่พร้อมใช้งาน';
+        const note = financial.missingCostCount
+          ? `ข้อมูลไม่ครบ · ${financial.missingCostCount} รายการไม่มีต้นทุน ณ เวลาขาย`
+          : 'ไม่มีรายการขายที่บันทึกในวันนี้';
+        $('dashboard-cogs-note').textContent = $('dashboard-profit-note').textContent = note;
+      } else {
+        $('dashboard-cogs').textContent = money(financial.cogsCents);
+        $('dashboard-profit').textContent = money(financial.profitCents);
+        $('dashboard-cogs-note').textContent = 'ต้นทุนตามข้อมูลสินค้า ณ เวลาขาย ไม่ใช่ต้นทุนตามล็อต';
+        $('dashboard-profit-note').textContent = 'ยอดขายที่บันทึก ลบต้นทุนตามข้อมูลสินค้า ณ เวลาขาย';
+      }
+    } else {
+      $('dashboard-cogs').textContent = $('dashboard-profit').textContent = '—';
+      $('dashboard-cogs-note').textContent = $('dashboard-profit-note').textContent = '';
+    }
+    $('dashboard-as-of').textContent = `ข้อมูล ณ ${new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium', timeStyle: 'short', timeZone: dashboard.timeZone }).format(new Date(dashboard.asOf))} น. · เวลาไทย`;
+  }
+  let dashboardRequest = 0, dashboardLoading = false;
+  async function refreshDashboard() {
+    if (!online || page !== 'home' || dashboardLoading || requiresReload || saving) return;
+    const request = ++dashboardRequest;
+    dashboardLoading = true;
+    try {
+      const result = await api('/api/warehouse-data/read', { warehouseId });
+      if (page !== 'home' || request !== dashboardRequest) return;
+      state = result.state; role = result.role; revision = result.revision; dashboard = result.dashboard;
+      confirmedState = structuredClone(state);
+      render();
+    } catch (error) {
+      if (page !== 'home' || request !== dashboardRequest) return;
+      dashboard = null;
+      renderDashboard();
+      $('dashboard-as-of').textContent = 'อัปเดตภาพรวมไม่สำเร็จ กรุณากลับเข้าหน้าหลักอีกครั้ง';
+      if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+        requiresReload = true;
+        document.querySelector('main').hidden = true;
+        recoveryText.textContent = 'session หมดอายุหรือสิทธิเปลี่ยนไป กรุณาโหลดใหม่และตรวจสอบบัญชี';
+        reloadButton.hidden = false;
+        recovery.hidden = false;
+      }
+    } finally {
+      dashboardLoading = false;
+      if (page === 'home' && request !== dashboardRequest) refreshDashboard();
+    }
+  }
   function setPage(next) {
     if (page === 'receiving' && next !== 'receiving') { stopCamera(); receivingVersion++; }
     const keepLocated = page === 'search' && next === 'placement' && located?.boxId === selectedId;
-    page = next; if (!keepLocated) selectedId = null;
+    page = next; dashboardRequest++; if (!keepLocated) selectedId = null;
     tool = 'select'; movementTarget = null; $('movement-form').hidden = true;
     document.body.classList.toggle('page-search', page === 'search');
-    document.querySelector('.page-heading h1').textContent = { structure: 'ออกแบบโครงสร้างโกดัง', placement: 'จัดวางกล่องสินค้า', search: 'ค้นหาและจัดการสินค้า', receiving: 'รับสินค้าเข้าโกดัง' }[page];
-    document.querySelector('.page-heading p').textContent = { structure: 'ปรับพื้นที่ ชั้นวาง และองค์ประกอบโกดัง', placement: 'ย้ายกล่องและจัดการสินค้าภายใน', search: 'ค้นหาตำแหน่งและบันทึกซื้อ ขาย หรือเบิกสินค้า', receiving: 'รับสินค้าเข้ากล่องพร้อมรายละเอียดและรูปประกอบ' }[page];
+    document.body.classList.toggle('page-home', page === 'home');
+    document.querySelector('.mobile-workflow-switch').hidden = !['structure', 'placement'].includes(page);
+    document.querySelector('.page-heading h1').textContent = { home: 'หน้าหลักโกดัง', structure: 'ออกแบบโครงสร้างโกดัง', placement: 'จัดวางกล่องสินค้า', search: 'ค้นหาและจัดการสินค้า', receiving: 'รับสินค้าเข้าโกดัง' }[page];
+    document.querySelector('.page-heading p').textContent = { home: 'ภาพรวมสินค้าและพื้นที่จัดเก็บของโกดังนี้', structure: 'ปรับพื้นที่ ชั้นวาง และองค์ประกอบโกดัง', placement: 'ย้ายกล่องและจัดการสินค้าภายใน', search: 'ค้นหาตำแหน่งและบันทึกซื้อ ขาย หรือเบิกสินค้า', receiving: 'เลือกสินค้าเดิมหรือสร้างสินค้าใหม่ก่อนบันทึกรับเข้า' }[page];
     document.querySelectorAll('[data-page]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.page === page)));
+    $('mobile-home').setAttribute('aria-pressed', String(page === 'home'));
+    $('mobile-menu-button').dataset.current = String(page === 'placement');
+    $('mobile-menu-button').setAttribute('aria-label', page === 'placement' ? 'เมนูเพิ่มเติม · กำลังจัดวางกล่องสินค้า' : 'เมนูเพิ่มเติม');
     document.querySelector('.workspace').hidden = page === 'receiving';
+    $('dashboard').hidden = page !== 'home';
+    $('dashboard-home').hidden = !online || page === 'home';
     document.querySelector('.catalog-panel').hidden = page !== 'search';
     $('receiving-page').hidden = page !== 'receiving';
     document.querySelectorAll('[data-tool]').forEach(button => { button.hidden = button.dataset.tool !== 'select' && (!canEdit() || (page === 'structure' ? button.dataset.tool === 'product' : button.dataset.tool !== 'product')); });
     $('reset-btn').hidden = page !== 'structure' || !canEdit();
+    $('mobile-reset').hidden = page !== 'structure' || !canEdit();
     matchBarcode(); render();
   }
-  document.querySelectorAll('[data-page]').forEach(button => button.addEventListener('click', () => setPage(button.dataset.page)));
+  const navigate = next => { setPage(next); window.scrollTo({ top: 0, behavior: 'instant' }); };
+  const mobileMenu = $('mobile-menu');
+  $('mobile-home').addEventListener('click', () => {
+    if (!online) { location.href = 'index.html'; return; }
+    navigate('home'); refreshDashboard();
+  });
+  $('mobile-menu-button').addEventListener('click', () => {
+    mobileMenu.showModal();
+    $('mobile-menu-button').setAttribute('aria-expanded', 'true');
+    $('mobile-menu-close').focus();
+  });
+  $('mobile-menu-close').addEventListener('click', () => mobileMenu.close());
+  mobileMenu.addEventListener('click', event => { if (event.target === mobileMenu) mobileMenu.close(); });
+  mobileMenu.addEventListener('close', () => { $('mobile-menu-button').setAttribute('aria-expanded', 'false'); $('mobile-menu-button').focus(); });
+  $('mobile-placement').addEventListener('click', () => { mobileMenu.close(); navigate('placement'); });
+  $('mobile-reset').addEventListener('click', () => { mobileMenu.close(); $('reset-btn').click(); });
+  document.querySelectorAll('[data-page]').forEach(button => button.addEventListener('click', () => navigate(button.dataset.page)));
+  $('dashboard-home').addEventListener('click', () => { navigate('home'); refreshDashboard(); });
+  $('dashboard-edit').addEventListener('click', () => { if (canEdit()) navigate('structure'); });
+  $('dashboard-search').addEventListener('click', () => navigate('search'));
+  $('dashboard-placement').addEventListener('click', () => navigate('placement'));
+  setInterval(() => { if (!document.hidden) refreshDashboard(); }, 60000);
   function setZoom(value, focus = targetFocus) {
     targetZoom = Math.max(.6, Math.min(10, value));
     targetFocus = focus;
@@ -1648,7 +1880,7 @@
     if (await commitState(next)) { selectedId = null; tool = 'select'; render(); notify('คืนค่าผังตัวอย่างแล้ว'); }
   });
   document.querySelector('.content-layout').prepend(document.querySelector('.catalog-panel'));
-  setPage('structure');
+  setPage(online ? 'home' : 'structure');
   document.fonts.ready.then(() => drawShelfLabels());
   if (storageWarning) notify('ไม่สามารถอ่านผังที่บันทึกไว้ได้ กำลังแสดงผังตัวอย่าง');
 })();
