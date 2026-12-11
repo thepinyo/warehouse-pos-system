@@ -15,7 +15,7 @@ async function main() {
   const origin = `http://127.0.0.1:${port}`;
   const db = new PGlite();
   await db.exec('create role anon; create role authenticated; create role service_role;');
-  for (const migration of ['202612100001_account_foundation.sql', '202612100002_warehouse_data.sql', '202612100003_system_admin_management.sql', '202612100004_admin_bootstrap.sql', '202612100005_demo_import.sql']) {
+  for (const migration of ['202612100001_account_foundation.sql', '202612100002_warehouse_data.sql', '202612100003_system_admin_management.sql', '202612100004_admin_bootstrap.sql', '202612100005_demo_import.sql', '202612100006_sale_cost_snapshots.sql']) {
     await db.exec(readFileSync(join(__dirname, '../supabase/migrations', migration), 'utf8'));
   }
   const rpc = async (action, data) => {
@@ -30,7 +30,7 @@ async function main() {
   };
   const hash = value => createHash('sha256').update(value).digest('hex');
   const users = {};
-  for (const user of ['admin', 'owner', 'employee', 'assistant', 'outsider']) {
+  for (const user of ['admin', 'owner', 'manager', 'employee', 'assistant', 'outsider']) {
     const session = randomBytes(32).toString('base64url'), csrf = randomBytes(32).toString('base64url');
     users[user] = { session, csrf, auth: { session_hash: hash(session), csrf_hash: hash(csrf) } };
     await rpc('session_create', { subject: user, name: user, token_hash: hash(session), csrf_hash: hash(csrf) });
@@ -43,26 +43,35 @@ async function main() {
   const emptyStore = await rpc('register_store', { ...users.owner.auth, name: 'ร้านว่างสำหรับทดสอบคัดลอก' });
   await rpc('approve_store', { ...users.admin.auth, store_id: emptyStore.id });
   await rpc('create_warehouse', { ...users.owner.auth, store_id: emptyStore.id, name: 'โกดังว่าง' });
-  for (const [user, role] of [['employee', 'employee'], ['assistant', 'assistant_manager']]) {
+  for (const [user, role] of [['employee', 'employee'], ['assistant', 'assistant_manager'], ['manager', 'manager']]) {
     await rpc('create_invite', { ...users.owner.auth, store_id: store.id, role, warehouse_ids: [first.id], invite_hash: user });
     await rpc('accept_invite', { ...users[user].auth, invite_hash: user });
   }
   const warehouseData = { ...users.owner.auth, warehouse_id: first.id };
   const layout = M.sample();
   let state = { ...layout, catalog: [], movements: [] };
-  await rpc('warehouse_commit', { ...warehouseData, role: 'owner', operation: 'layout', revision: 0, state });
+  await rpc('warehouse_commit', { ...warehouseData, api_generation: 2, role: 'owner', operation: 'layout', revision: 0, state });
   state = applyOperation(state, 'owner', 'receive_new', {
-    product: { name: 'สินค้าทดสอบ', sku: 'DEMO-01', barcode: '123456789', details: 'ข้อมูลจำลองสำหรับทดสอบ', costCents: 5000, priceCents: 8000, tags: ['ตัวอย่าง'], icon: '📦', image: '' },
+    product: { name: 'สินค้าทดสอบ', sku: 'DEMO-01', barcode: '123456789', details: 'ข้อมูลจำลองสำหรับทดสอบ', costCents: 5000, priceCents: 8000, tags: ['ตัวอย่าง'], icon: '📦', image: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAIAAADYYG7QAAAAZUlEQVR4nO3OsQ1AUBRA0b+OeZSWsoHOUBILKFQKpd4vfEIecZLb3uSkaZlfVQoXAAEBAUULPgtqm6qkdex3FY5XQENXH5aDSi4gICAgICCgmwMCAgICAvop6NFOg6ICAgICim4DeJmXmA5vQ2wAAAAASUVORK5CYII=' },
     boxId: '7', quantity: 12, unitCents: 5000
   });
-  await rpc('warehouse_commit', { ...warehouseData, role: 'owner', operation: 'receive_new', revision: 1, state });
+  await rpc('warehouse_commit', { ...warehouseData, api_generation: 2, role: 'owner', operation: 'receive_new', revision: 1, state });
+  state = applyOperation(state, 'owner', 'assignment', { boxId: '4', productId: state.catalog[0].id, mode: 'add' });
+  await rpc('warehouse_commit', { ...warehouseData, api_generation: 2, role: 'owner', operation: 'assignment', revision: 2, state });
+  state = applyOperation(state, 'owner', 'receive_new', {
+    product: { name: 'สินค้าตัวอย่างไม่มีรูป', sku: 'DEMO-02', barcode: '987654321', details: '', costCents: 1000, priceCents: 2000, tags: [], icon: '🥫', image: '' },
+    boxId: '8', quantity: 4, unitCents: 1000
+  });
+  await rpc('warehouse_commit', { ...warehouseData, api_generation: 2, role: 'owner', operation: 'receive_new', revision: 3, state });
   const handler = createHandler({ origin }, rpc);
   const assets = new Map([
-    ['/index.html', ['index.html', 'text/html; charset=utf-8']], ['/account.html', ['account.html', 'text/html; charset=utf-8']],
+    ['/index.html', ['index.html', 'text/html; charset=utf-8']], ['/workspace.html', ['workspace.html', 'text/html; charset=utf-8']], ['/account.html', ['account.html', 'text/html; charset=utf-8']],
     ['/system-users.html', ['system-users.html', 'text/html; charset=utf-8']],
-    ['/app.js', ['app.js', 'text/javascript; charset=utf-8']], ['/account.js', ['account.js', 'text/javascript; charset=utf-8']],
+    ['/app.js', ['app.js', 'text/javascript; charset=utf-8']], ['/home.js', ['home.js', 'text/javascript; charset=utf-8']], ['/account.js', ['account.js', 'text/javascript; charset=utf-8']],
     ['/system-users.js', ['system-users.js', 'text/javascript; charset=utf-8']],
-    ['/model.js', ['model.js', 'text/javascript; charset=utf-8']], ['/styles.css', ['styles.css', 'text/css; charset=utf-8']]
+    ['/model.js', ['model.js', 'text/javascript; charset=utf-8']], ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],
+    ['/inventori-logo.png', ['inventori-logo.png', 'image/png']],
+    ['/zxing.min.js', ['node_modules/@zxing/library/umd/index.min.js', 'text/javascript; charset=utf-8']]
   ]);
   const server = http.createServer(async (req, res) => {
     try {
@@ -73,7 +82,7 @@ async function main() {
         res.writeHead(303, { 'Set-Cookie': [
           `fixture-ws-session=${user.session}; Path=/; HttpOnly; SameSite=Lax`,
           `fixture-ws-csrf=${user.csrf}; Path=/; SameSite=Lax`
-        ], Location: `/index.html?warehouse=${url.searchParams.get('warehouse') === 'b' ? second.id : first.id}` }).end();
+        ], Location: url.searchParams.get('home') === '1' ? '/' : `/index.html?warehouse=${url.searchParams.get('warehouse') === 'b' ? second.id : first.id}` }).end();
         return;
       }
       if (url.pathname.startsWith('/api/')) {
@@ -90,9 +99,9 @@ async function main() {
       if (!asset) { res.writeHead(404).end(); return; }
       const contents = readFileSync(join(__dirname, '..', asset[0]));
       // The embedded browser rejects Secure cookies on HTTP loopback; rename only in this test harness.
-      let output = ['app.js', 'account.js', 'system-users.js'].includes(asset[0]) ? contents.toString().replaceAll('__Host-ws-csrf=', 'fixture-ws-csrf=') : contents;
-      if (['index.html', 'account.html', 'system-users.html'].includes(asset[0])) {
-        output = contents.toString().replace('<body>', '<body><div style="background:#fff0c2;padding:10px;text-align:center">ข้อมูลทดสอบในเครื่องเท่านั้น · ไม่ใช่การเข้าสู่ระบบ LINE จริง · ข้อมูลจะหายเมื่อปิด fixture · ทดลองบทบาท: <a href="/fixture/login?user=admin">ผู้ดูแลระบบ</a> · <a href="/fixture/login?user=owner">เจ้าของ</a> · <a href="/fixture/login?user=assistant">ผู้ช่วย</a> · <a href="/fixture/login?user=employee">พนักงาน</a></div>');
+      let output = ['home.js', 'app.js', 'account.js', 'system-users.js'].includes(asset[0]) ? contents.toString().replaceAll('__Host-ws-csrf=', 'fixture-ws-csrf=') : contents;
+      if (['index.html', 'workspace.html', 'account.html', 'system-users.html'].includes(asset[0])) {
+        output = contents.toString().replace('<body>', '<body><details style="width:max-content;max-width:100%;margin:8px 12px 0;padding:5px 8px;border-radius:8px;background:#fff0c2;font:12px system-ui;color:#523d00"><summary style="cursor:pointer">ข้อมูลทดสอบในเครื่อง · เปลี่ยนบทบาท</summary><p style="margin:6px 0">ไม่ใช่ LINE จริง · ข้อมูลหายเมื่อปิด fixture</p><a href="/fixture/login?user=admin">ผู้ดูแลระบบ</a> · <a href="/fixture/login?user=owner">เจ้าของ</a> · <a href="/fixture/login?user=manager">ผู้จัดการ</a> · <a href="/fixture/login?user=assistant">ผู้ช่วย</a> · <a href="/fixture/login?user=employee">พนักงาน</a></details>');
       }
       res.writeHead(200, { 'Content-Type': asset[1], 'Cache-Control': 'no-store' }).end(output);
     } catch (error) { console.error(error); res.writeHead(500).end('fixture error'); }

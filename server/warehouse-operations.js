@@ -64,9 +64,47 @@ function visibleState(state, role) {
     ...state,
     catalog: state.catalog.map(product => { const { costCents, ...visible } = product; return visible; }),
     movements: state.movements.map(entry => {
-      if (entry.type === 'sale') return entry;
-      const { unitCents, ...visible } = entry; return visible;
+      const { unitCostCents, ...withoutCost } = entry;
+      if (entry.type === 'sale') return withoutCost;
+      const { unitCents, ...visible } = withoutCost; return visible;
     })
+  };
+}
+
+function dashboardSummary(state, role, now = new Date(), unitCosts = {}) {
+  const date = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit', day: '2-digit'
+  });
+  const today = date.format(now);
+  let knownStock = 0n, unknownLocations = 0, legacyBoxes = 0;
+  for (const box of state.objects.filter(M.isBox)) {
+    for (const productId of box.productIds || []) {
+      const quantity = M.boxQuantity(box, productId);
+      if (quantity === null) unknownLocations++;
+      else knownStock += BigInt(quantity);
+    }
+    if (box.quantity > 0) legacyBoxes++;
+  }
+  let sold = 0n, revenue = 0n, cogs = 0n, salesCount = 0, missingCostCount = 0;
+  for (const movement of state.movements) {
+    if (movement.type !== 'sale' || date.format(new Date(movement.timestamp)) !== today) continue;
+    salesCount++;
+    sold += BigInt(movement.quantity);
+    revenue += BigInt(movement.quantity) * BigInt(movement.unitCents);
+    if (costRoles.has(role)) {
+      const cost = Object.hasOwn(unitCosts, movement.id) ? unitCosts[movement.id] : undefined;
+      if (!Number.isSafeInteger(cost) || cost < 0 || cost > 99999999999) missingCostCount++;
+      else cogs += BigInt(movement.quantity) * BigInt(cost);
+    }
+  }
+  const financial = salesCount && !missingCostCount
+    ? { cogsCents: cogs.toString(), profitCents: (revenue - cogs).toString(), missingCostCount }
+    : { cogsCents: null, profitCents: null, missingCostCount };
+  return {
+    asOf: now.toISOString(), timeZone: 'Asia/Bangkok',
+    stock: { knownQuantity: knownStock.toString(), unknownLocations, legacyBoxes },
+    recordedSales: { quantity: sold.toString(), revenueCents: revenue.toString() },
+    ...(costRoles.has(role) ? { financial } : {})
   };
 }
 
@@ -114,6 +152,10 @@ function applyOperation(state, role, operation, input) {
       const product = pick(input.product, productFields);
       if (!product.id) product.id = randomUUID();
       else if (!state.catalog.some(existing => existing.id === product.id)) throw new InvalidOperation('ไม่พบสินค้าที่แก้ไข');
+      const barcode = product.barcode?.trim().toLocaleLowerCase();
+      if (barcode && state.catalog.some(existing => existing.id !== product.id && existing.barcode?.trim().toLocaleLowerCase() === barcode)) {
+        throw new InvalidOperation('บาร์โค้ดนี้มีอยู่ในแค็ตตาล็อกแล้ว กรุณาเลือกสินค้าเดิม');
+      }
       if (!M.validCatalogProduct(product) || !validImage(product.image)) throw new InvalidOperation('ข้อมูลสินค้าไม่ถูกต้อง');
       next = { ...state, catalog: [...state.catalog.filter(existing => existing.id !== product.id), product] };
     }
@@ -150,4 +192,4 @@ function applyOperation(state, role, operation, input) {
   return next;
 }
 
-module.exports = { applyOperation, validateDemoImport, visibleState, InvalidOperation, ForbiddenOperation };
+module.exports = { applyOperation, validateDemoImport, visibleState, dashboardSummary, InvalidOperation, ForbiddenOperation };

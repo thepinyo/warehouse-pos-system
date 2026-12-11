@@ -255,6 +255,7 @@
     const movementIds = new Set();
     for (const entry of state.movements || []) {
       if (!entry || typeof entry.id !== 'string' || !entry.id || movementIds.has(entry.id) || !['count', 'purchase', 'sale', 'issue', 'transfer'].includes(entry.type) || typeof entry.timestamp !== 'string' || !Number.isFinite(Date.parse(entry.timestamp)) || !['boxId', 'productId', 'productName', 'boxName', 'location'].every(key => typeof entry[key] === 'string' && entry[key].length <= 300) || !validQuantity(entry.quantity) || (entry.type !== 'count' && entry.quantity === 0) || !(entry.before === null || validQuantity(entry.before)) || !validQuantity(entry.after) || !Number.isSafeInteger(entry.unitCents) || entry.unitCents < 0 || entry.unitCents > 99999999999 || typeof entry.notes !== 'string' || entry.notes.length > 500 || !validImage(entry.photo)) return false;
+      if (Object.hasOwn(entry, 'unitCostCents')) return false;
       if (entry.type === 'transfer' && (typeof entry.destinationBoxId !== 'string' || !entry.destinationBoxId || entry.destinationBoxId === entry.boxId || typeof entry.destinationBoxName !== 'string' || entry.destinationBoxName.length > 300 || typeof entry.destinationLocation !== 'string' || !entry.destinationLocation || entry.destinationLocation.length > 300 || !validQuantity(entry.before) || !validQuantity(entry.destinationBefore) || !validQuantity(entry.destinationAfter) || entry.after !== entry.before - entry.quantity || entry.destinationAfter !== entry.destinationBefore + entry.quantity)) return false;
       movementIds.add(entry.id);
     }
@@ -287,5 +288,5 @@
       return true;
     });
   }
-  return { styles, sample, inBounds, occupied, canPlace, canPlaceFloor, canPlaceFine, canPlaceBoxOnFloor, canResize, validState, validCatalogProduct, searchCatalog, productLocations, boxQuantity, recordMovement, catalogIcons, sizeOf, floorFootprint, floorBoxGeometry, isFloorBox, isBox, isPillar, shelfCode, shelfLevels, shelfPlacementLevels, shelfGeometry, shelfCellWidth, shelfRowCount, shelfColumnCount, shelfSlotCount, shelfGridGeometry, shelfSlotBounds, shelfSlots, boxGeometry, placedBoxGeometry, canPlaceOnShelf, firstShelfSlot, canResizeShelf, migrateLayout, maxGridRows };
+  return { styles, sample, inBounds, occupied, canPlace, canPlaceFloor, canPlaceFine, canPlaceBoxOnFloor, canResize, validState, validCatalogProduct, validImage, searchCatalog, productLocations, boxQuantity, recordMovement, catalogIcons, sizeOf, floorFootprint, floorBoxGeometry, isFloorBox, isBox, isPillar, shelfCode, shelfLevels, shelfPlacementLevels, shelfGeometry, shelfCellWidth, shelfRowCount, shelfColumnCount, shelfSlotCount, shelfGridGeometry, shelfSlotBounds, shelfSlots, boxGeometry, placedBoxGeometry, canPlaceOnShelf, firstShelfSlot, canResizeShelf, migrateLayout, maxGridRows };
 });

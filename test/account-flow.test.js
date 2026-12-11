@@ -26,6 +26,7 @@ test('account API and database compose for approval and scoped single-use invita
       const state = new URL(start.headers.get('location')).searchParams.get('state');
       const callback = await handler(new Request(`${origin}/api/auth/callback?state=${state}&code=${subject}`, { headers: { cookie } }));
       assert.equal(callback.status, 303);
+      assert.equal(callback.headers.get('location'), `${origin}/`);
       const parts = callback.headers.getSetCookie().filter(item => item.startsWith('__Host-ws-session=') || item.startsWith('__Host-ws-csrf=')).map(item => item.split(';')[0]);
       return { cookie: parts.join('; '), csrf: parts.find(item => item.startsWith('__Host-ws-csrf=')).split('=')[1] };
     };
@@ -49,5 +50,13 @@ test('account API and database compose for approval and scoped single-use invita
     assert.deepEqual(visible.map(item => item.id), [warehouse.id]);
     assert.equal((await post(employee, '/api/warehouses/create', { storeId: store.id, name: 'B' })).status, 403);
     assert.equal((await post(employee, '/api/stock/update', { storeId: store.id })).status, 400);
+    const account = who => handler(new Request(`${origin}/api/account`, { headers: { cookie: who.cookie } }));
+    assert.equal((await account(owner)).status, 200);
+    assert.equal((await account(owner)).status, 200);
+    assert.equal((await account({ cookie: '' })).status, 401);
+    assert.equal((await post(employee, '/api/auth/logout', {})).status, 200);
+    assert.equal((await account(employee)).status, 401);
+    await db.exec("update public.ws_sessions set expires_at = now() - interval '1 minute' where user_id = (select id from public.ws_users where line_subject = 'owner')");
+    assert.equal((await account(owner)).status, 401);
   } finally { await db.close(); }
 });
