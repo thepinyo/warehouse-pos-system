@@ -1,19 +1,20 @@
 <!doctype html>
 <html lang="th">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>บัญชีร้านค้า — Warehouse Studio</title>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>บัญชีร้านค้า — Inventori</title>
   <link rel="stylesheet" href="styles.css">
   <script defer src="model.js"></script>
   <script defer src="account.js"></script>
 </head>
 <body>
-  <header class="topbar"><a class="account-link" href="index.html">← กลับสู่ต้นแบบในเครื่อง</a><strong>Warehouse Studio · บัญชีร้านค้า</strong></header>
+  <header class="topbar"><a class="account-link" href="index.html">← โกดังของฉัน</a><img class="brand-logo" src="inventori-logo.png" alt="Inventori"></header>
   <main class="account-page">
     <section class="panel">
       <div class="section-kicker">ACCOUNT FOUNDATION</div>
       <h1>บัญชีร้านค้า</h1>
       <p class="account-note">เปิดโกดังที่ได้รับสิทธิจากรายการร้านค้า ข้อมูลบัญชีแยกจากเดโมในเครื่อง และไม่ย้ายข้อมูลเดิมโดยอัตโนมัติ</p>
+      <p class="field-note"><a class="account-link" href="index.html?demo=1">เปิดเดโมเดิมในเบราว์เซอร์นี้</a> · ข้อมูลเดโมไม่ถูกลบหรือคัดลอกอัตโนมัติ</p>
       <p id="account-status" role="status" aria-live="polite">กำลังตรวจสอบบริการบัญชี…</p>
       <a class="account-link" href="system-users.html">ผู้ใช้และผู้ดูแลระบบ</a>
       <a class="account-button" id="account-login" href="/api/auth/start" hidden>เข้าสู่ระบบด้วย LINE</a>

@@ -97,7 +97,7 @@ function createHandler(config, rpc = database(config), lineApi = line) {
         const session = token(), csrf = token();
         const action = config.bootstrapSubject && same(identity.subject, config.bootstrapSubject) ? 'bootstrap_session' : 'session_create';
         await rpc(action, { subject: identity.subject, name: identity.name, token_hash: hash(session), csrf_hash: hash(csrf) });
-        return redirect(`${config.origin}/account.html`, [
+        return redirect(`${config.origin}/`, [
           cookie(cookieNames.transaction, '', 0), cookie(cookieNames.session, session, 43200),
           cookie(cookieNames.csrf, csrf, 43200, false)
         ]);
@@ -125,8 +125,13 @@ function createHandler(config, rpc = database(config), lineApi = line) {
       let action, data = {};
       if (['/api/warehouse-data/read', '/api/warehouse-data/apply', '/api/warehouse-data/import'].includes(url.pathname) && validId(body.warehouseId)) {
         const parameters = { ...auth, warehouse_id: body.warehouseId };
-        const current = await rpc('warehouse_read', parameters);
-        if (url.pathname.endsWith('/read')) return json({ ...current, state: warehouse.visibleState(current.state, current.role) });
+        const current = await rpc('warehouse_summary', parameters);
+        const response = view => {
+          const { unitCosts, ...visible } = view;
+          return json({ ...visible, state: warehouse.visibleState(view.state, view.role),
+            dashboard: warehouse.dashboardSummary(view.state, view.role, new Date(), unitCosts) });
+        };
+        if (url.pathname.endsWith('/read')) return response(current);
         if (body.expectedRole !== undefined && body.expectedRole !== current.role) return json({ error: 'สิทธิของคุณเปลี่ยนไป กรุณาโหลดใหม่' }, 403);
         if (!Number.isSafeInteger(body.revision) || body.revision < 0 || current.revision !== body.revision) {
           return json({ error: 'ข้อมูลมีการเปลี่ยนแปลง กรุณาโหลดใหม่' }, 409);
@@ -139,10 +144,10 @@ function createHandler(config, rpc = database(config), lineApi = line) {
             if (error instanceof warehouse.InvalidOperation) return json({ error: error.message }, 400);
             throw error;
           }
-          const result = await rpc('demo_import', { ...parameters, revision: body.revision, role: current.role, state });
+          const result = await rpc('demo_import', { ...parameters, api_generation: 2, revision: body.revision, role: current.role, state });
           if (result.error === 'stale') return json({ error: 'ข้อมูลมีการเปลี่ยนแปลง กรุณาโหลดใหม่' }, 409);
           if (result.error === 'not_empty') return json({ error: 'โกดังหรือแค็ตตาล็อกร้านมีข้อมูลแล้ว ไม่สามารถคัดลอกทับ' }, 409);
-          return json({ ...result, state: warehouse.visibleState(result.state, result.role) });
+          return response(await rpc('warehouse_summary', parameters));
         }
         let next;
         try { next = warehouse.applyOperation(current.state, current.role, body.operation, body.input); }
@@ -151,10 +156,10 @@ function createHandler(config, rpc = database(config), lineApi = line) {
           if (error instanceof warehouse.ForbiddenOperation) return json({ error: 'ไม่มีสิทธิดำเนินการ' }, 403);
           throw error;
         }
-        const result = await rpc('warehouse_commit', { ...parameters, operation: body.operation, revision: body.revision, role: current.role, state: next });
+        const result = await rpc('warehouse_commit', { ...parameters, api_generation: 2, operation: body.operation, revision: body.revision, role: current.role, state: next });
         if (result.conflict) return json({ error: 'ข้อมูลมีการเปลี่ยนแปลง กรุณาโหลดใหม่' }, 409);
         if (result.linked_elsewhere) return json({ error: 'สินค้านี้ยังเชื่อมอยู่ กรุณาติดต่อเจ้าของร้านเพื่อนำออกก่อนลบ' }, 400);
-        return json({ ...result, state: warehouse.visibleState(result.state, result.role) });
+        return response(await rpc('warehouse_summary', parameters));
       }
       if (url.pathname === '/api/auth/logout') action = 'logout';
       else if (url.pathname === '/api/system-users/list') action = 'admin_list';
