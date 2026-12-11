@@ -13,7 +13,7 @@ test('demo import is authorized, atomic, preserves history, and never overwrites
   const db = new PGlite();
   try {
     await db.exec('create role anon; create role authenticated; create role service_role;');
-    for (const migration of ['202612100001_account_foundation.sql', '202612100002_warehouse_data.sql', '202612100005_demo_import.sql']) {
+    for (const migration of ['202612100001_account_foundation.sql', '202612100002_warehouse_data.sql', '202612100005_demo_import.sql', '202612100006_sale_cost_snapshots.sql']) {
       await db.exec(readFileSync(join(__dirname, '../supabase/migrations', migration), 'utf8'));
     }
     const rpc = async (action, data) => {
@@ -61,13 +61,16 @@ test('demo import is authorized, atomic, preserves history, and never overwrites
     const created = M.recordMovement(imported, { id: 'event-1', type: 'purchase', boxId: '7', productId: 'tea',
       quantity: 3, unitCents: 500, notes: '', photo: '', timestamp: '2026-01-01T00:00:00Z', location: 'Shelf' });
     assert.ok(created.state);
-    const source = created.state;
+    const sold = M.recordMovement(created.state, { id: 'event-2', type: 'sale', boxId: '7', productId: 'tea',
+      quantity: 1, unitCents: 800, notes: '', photo: '', timestamp: new Date().toISOString(), location: 'Shelf' });
+    const source = sold.state;
     const send = (user, warehouseId = one.id, state = source, revision = 0) =>
       post(user, '/api/warehouse-data/import', { warehouseId, revision, state });
     assert.equal((await send('employee')).status, 403);
     assert.equal((await send('outsider')).status, 403);
     assert.equal((await send('manager', two.id)).status, 403);
     assert.equal((await send('owner', one.id, { ...source, extra: 'unsupported' })).status, 400);
+    assert.equal((await send('owner', one.id, { ...source, movements: source.movements.map(entry => entry.type === 'sale' ? { ...entry, unitCostCents: 0 } : entry) })).status, 400);
     assert.equal((await send('owner', one.id, { ...source, catalog: [{ ...source.catalog[0], image: 'data:image/png;base64,YQ==' }] })).status, 400);
     assert.equal((await send('owner', one.id, { ...source, name: 'ก'.repeat(140000) })).status, 400);
     assert.equal((await send('owner', one.id, source, 1)).status, 409);
@@ -81,11 +84,12 @@ test('demo import is authorized, atomic, preserves history, and never overwrites
     assert.deepEqual(result.body.state, source);
     assert.equal(M.boxQuantity(result.body.state.objects.find(item => item.id === '7'), 'unknown'), null);
     assert.equal(result.body.state.movements[0].unitCents, 500);
+    assert.deepEqual(result.body.dashboard.financial, { cogsCents: null, profitCents: null, missingCostCount: 1 });
     assert.deepEqual((await read('owner')).body.state, source);
     assert.equal((await send('owner', one.id, source, 1)).status, 409);
     assert.equal((await send('owner', two.id, source, 1)).status, 409);
     const audits = (await db.query('select object_count, product_count, movement_count from public.ws_demo_import_audit')).rows;
-    assert.deepEqual(audits, [{ object_count: source.objects.length, product_count: 2, movement_count: 1 }]);
+    assert.deepEqual(audits, [{ object_count: source.objects.length, product_count: 2, movement_count: source.movements.length }]);
     for (const role of ['anon', 'authenticated']) {
       await db.exec(`set role ${role}`);
       await assert.rejects(db.query('select * from public.ws_demo_import_audit'), /permission denied/);
