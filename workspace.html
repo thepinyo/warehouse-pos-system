@@ -162,6 +162,7 @@
         <div>
           <label for="catalog-search">ค้นหาชื่อ SKU บาร์โค้ด รายละเอียด หรือแท็ก</label>
           <input id="catalog-search" type="search" placeholder="ค้นหาสินค้า...">
+          <div id="catalog-scanner-slot"></div>
           <p id="catalog-result-count" class="catalog-result-count" aria-live="polite"></p>
           <div id="catalog-results" class="catalog-results" aria-live="polite"></div>
         </div>
@@ -174,7 +175,8 @@
           <div class="field-row"><div><label for="catalog-cost">ต้นทุน (บาท) *</label><input id="catalog-cost" type="number" min="0" max="999999999.99" step="0.01" required></div><div><label for="catalog-price">ราคาขาย (บาท) *</label><input id="catalog-price" type="number" min="0" max="999999999.99" step="0.01" required></div></div>
           <label for="catalog-tags">แท็ก (คั่นด้วยเครื่องหมายจุลภาค)</label><input id="catalog-tags" maxlength="491" placeholder="เช่น อาหาร, สินค้าใหม่">
           <label for="catalog-icon">ไอคอน</label><select id="catalog-icon"></select>
-          <label for="catalog-image">รูปสินค้า (PNG, JPEG, WebP สูงสุด 200 KB)</label><input id="catalog-image" type="file" accept="image/png,image/jpeg,image/webp">
+          <label for="catalog-image">รูปสินค้า (ย่ออัตโนมัติก่อนบันทึก)</label><input id="catalog-image" type="file" accept="image/*">
+          <p id="catalog-image-status" class="field-note" role="status"></p><img id="catalog-image-preview" class="upload-preview" alt="ตัวอย่างรูปสินค้าที่จะบันทึก" hidden>
           <div id="catalog-image-current" class="catalog-image-current" hidden><span>มีรูปสินค้าแล้ว</span><button type="button" class="back-link" id="catalog-image-remove">ลบรูป</button></div>
           <button type="submit" class="button catalog-submit" id="catalog-save">บันทึกสินค้า</button>
         </form>
@@ -200,9 +202,20 @@
           </div>
           <p id="receive-new-permission-note" class="field-note" role="status" hidden>การสร้างสินค้าใหม่ทำได้โดยเจ้าของ ผู้จัดการ หรือผู้ดูแลระบบ คุณยังรับสินค้าเดิมจากแค็ตตาล็อกได้</p>
           <label id="receive-barcode-label" for="receive-barcode">ค้นหาสินค้าเดิมด้วยชื่อ, SKU หรือบาร์โค้ด</label><input id="receive-barcode" type="search" maxlength="80" placeholder="ค้นหาหรือพิมพ์บาร์โค้ด">
-          <div class="catalog-actions"><button type="button" class="catalog-action" id="scan-start">เปิดกล้องสแกน</button><button type="button" class="catalog-action" id="scan-stop" hidden>หยุดกล้อง</button><label class="catalog-action file-button" for="scan-image">อ่านจากรูปรหัส</label><input id="scan-image" type="file" accept="image/png,image/jpeg,image/webp" hidden></div>
-          <p id="scan-status" class="field-note" role="status">พิมพ์บาร์โค้ดได้หากอุปกรณ์ไม่รองรับการสแกน</p>
-          <video id="scan-video" playsinline muted hidden></video>
+          <div id="receive-scanner-slot">
+            <div id="barcode-scanner">
+              <div class="catalog-actions"><button type="button" class="catalog-action" id="scan-start">เปิดกล้องสแกน</button><button type="button" class="catalog-action" id="scan-stop" hidden>หยุดกล้อง</button><button type="button" class="catalog-action" id="scan-image-button">อ่านจากรูปรหัส</button><input id="scan-image" type="file" accept="image/png,image/jpeg,image/webp" hidden></div>
+              <p id="scan-status" class="field-note" role="status">พิมพ์บาร์โค้ดได้หากอุปกรณ์ไม่รองรับการสแกน</p>
+              <div class="scan-preview" id="scan-preview" hidden>
+                <video id="scan-video" playsinline muted hidden></video>
+                <span class="scan-guide" aria-hidden="true"></span>
+              </div>
+              <div class="scan-zoom" id="scan-zoom-controls" hidden>
+                <label for="scan-zoom">ซูมกล้อง <output id="scan-zoom-value" for="scan-zoom"></output></label>
+                <input id="scan-zoom" type="range">
+              </div>
+            </div>
+          </div>
           <section id="receive-existing-fields">
             <label for="receive-product">เลือกสินค้าเดิม *</label><select id="receive-product" required></select>
             <p id="receive-existing-status" class="stock-hint" role="status"></p>
@@ -219,7 +232,8 @@
           <p id="receive-box-status" class="field-note" role="status"></p>
           <div class="field-row"><div><label for="receive-quantity">จำนวน *</label><input id="receive-quantity" type="number" min="1" max="999999999" step="1" required></div><div id="receive-cost-field"><label for="receive-cost">ต้นทุนต่อหน่วย (บาท) *</label><input id="receive-cost" type="number" min="0" max="999999999.99" step="0.01" value="0" required></div></div>
           <label for="receive-notes">รายละเอียดการรับ</label><textarea id="receive-notes" maxlength="500" rows="3"></textarea>
-          <label for="receive-photo">รูปประกอบการรับ (ถ่ายภาพหรือเลือกไฟล์ สูงสุด 200 KB)</label><input id="receive-photo" type="file" accept="image/png,image/jpeg,image/webp" capture="environment">
+          <label for="receive-photo">รูปประกอบการรับ (ย่ออัตโนมัติก่อนบันทึก)</label><input id="receive-photo" type="file" accept="image/*">
+          <p id="receive-photo-status" class="field-note" role="status"></p><img id="receive-photo-preview" class="upload-preview" alt="ตัวอย่างรูปประกอบการรับที่จะบันทึก" hidden>
           <button type="submit" id="receive-save" class="button catalog-submit">บันทึกการรับสินค้า</button>
         </form>
         <div class="stock-history"><h3>ประวัติการเคลื่อนไหว</h3><p class="field-note">ยอดและประวัติบันทึกพร้อมกัน</p><div id="movement-history"></div></div>

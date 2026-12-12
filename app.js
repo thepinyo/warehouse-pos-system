@@ -52,6 +52,10 @@
   let cameraStream = null;
   let scanFrame = null;
   let cameraRequest = 0;
+  let scanImageRequest = 0;
+  let scanPickerRequest = null;
+  let scanPickerPage = null;
+  let catalogScanBarcode = null;
   let movementTarget = null;
   let catalogEditingId = null;
   let catalogImageRemoved = false;
@@ -985,7 +989,9 @@
     target.focus({ preventScroll: true });
   }
   function renderCatalog() {
-    const results = $('catalog-results'), products = M.searchCatalog(state, $('catalog-search').value);
+    const results = $('catalog-results'), products = catalogScanBarcode === null
+      ? M.searchCatalog(state, $('catalog-search').value)
+      : matchingBarcodes(state.catalog || [], catalogScanBarcode);
     previewObserver?.disconnect();
     const previewContext = {
       shelves: state.objects.filter(item => item.type === 'shelf'),
@@ -1081,6 +1087,7 @@
     $('catalog-tags').value = (product?.tags || []).join(', ');
     $('catalog-icon').value = product?.icon || M.catalogIcons[0];
     $('catalog-image').value = '';
+    clearPreparedImage('catalog-image');
     $('catalog-image-current').hidden = !product?.image;
     $('catalog-name').focus();
   }
@@ -1156,37 +1163,120 @@
     const option = document.createElement('option'); option.value = icon; option.textContent = icon; return option;
   }));
   $('catalog-new').addEventListener('click', () => editCatalogProduct(null));
-  $('catalog-cancel').addEventListener('click', () => { catalogFormVersion++; $('catalog-form').hidden = true; catalogEditingId = null; });
+  $('catalog-cancel').addEventListener('click', () => { catalogFormVersion++; clearPreparedImage('catalog-image'); $('catalog-form').hidden = true; catalogEditingId = null; });
   $('catalog-form').addEventListener('input', () => { catalogFormVersion++; });
-  $('catalog-search').addEventListener('input', renderCatalog);
+  $('catalog-form').addEventListener('change', () => { catalogFormVersion++; });
+  $('catalog-search').addEventListener('input', () => {
+    catalogScanBarcode = null;
+    if (page === 'search') {
+      scanImageRequest++; stopCamera(); $('scan-image').value = '';
+      $('scan-status').textContent = 'สแกนบาร์โค้ดหรือเลือกรูปรหัสเพื่อค้นหา';
+    }
+    renderCatalog();
+  });
   $('box-product-search').addEventListener('input', () => { const box = selected(); if (box && M.isBox(box)) renderBoxContents(box); });
   $('catalog-image-remove').addEventListener('click', () => {
-    catalogFormVersion++; catalogImageRemoved = true; $('catalog-image').value = ''; $('catalog-image-current').hidden = true;
+    catalogFormVersion++; catalogImageRemoved = true; $('catalog-image').value = ''; clearPreparedImage('catalog-image'); $('catalog-image-current').hidden = true;
   });
   const priceInCents = value => {
     if (!/^\d{1,9}(?:\.\d{1,2})?$/.test(value)) return null;
     const [whole, fraction = ''] = value.split('.');
     return Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
   };
+  class ImagePreparationError extends Error {}
   async function readCatalogImage(file) {
-    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 200 * 1024 || !file.size) throw new Error('เลือกรูป PNG, JPEG หรือ WebP ขนาดไม่เกิน 200 KB');
+    if (!file.size) throw new ImagePreparationError('ไฟล์รูปว่างเปล่า กรุณาเลือกรูปใหม่');
     const bytes = new Uint8Array(await file.slice(0, 12).arrayBuffer());
     const png = bytes.length >= 8 && [137, 80, 78, 71, 13, 10, 26, 10].every((value, i) => bytes[i] === value);
     const jpeg = bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
     const webp = bytes.length >= 12 && String.fromCharCode(...bytes.slice(0, 4)) === 'RIFF' && String.fromCharCode(...bytes.slice(8, 12)) === 'WEBP';
-    if (!(file.type === 'image/png' && png || file.type === 'image/jpeg' && jpeg || file.type === 'image/webp' && webp)) throw new Error('ไฟล์ไม่ตรงกับชนิดรูปภาพที่รองรับ');
+    const heif = bytes.length >= 12 && String.fromCharCode(...bytes.slice(4, 8)) === 'ftyp'
+      && ['heic', 'heix', 'hevc', 'hevx', 'heis', 'hevm', 'mif1', 'msf1'].includes(String.fromCharCode(...bytes.slice(8, 12)));
+    const type = png ? 'image/png' : jpeg ? 'image/jpeg' : webp ? 'image/webp' : heif ? 'image/heif' : '';
+    if (!type || (file.type && !(file.type === type || heif && ['image/heic', 'image/heif', 'image/heic-sequence', 'image/heif-sequence'].includes(file.type)))) {
+      throw new ImagePreparationError('เลือกรูป PNG, JPEG, WebP หรือ HEIC/HEIF ที่อุปกรณ์รองรับ');
+    }
     const url = URL.createObjectURL(file);
     try {
-      const image = new Image(); image.src = url;
-      await image.decode();
-      if (image.naturalWidth > 4096 || image.naturalHeight > 4096) throw new Error('รูปภาพต้องมีขนาดไม่เกิน 4096 × 4096 พิกเซล');
+      const image = new Image();
+      await new Promise((resolve, reject) => {
+        image.onload = resolve;
+        image.onerror = () => reject(new ImagePreparationError('เปิดรูปไม่ได้ ไฟล์อาจเสียหรืออุปกรณ์ไม่รองรับชนิดนี้'));
+        image.src = url;
+      });
+      if (!image.naturalWidth || !image.naturalHeight) throw new ImagePreparationError('ไม่สามารถอ่านขนาดรูปได้ กรุณาเลือกรูปใหม่');
+      let blob = file.type === type ? file : new Blob([file], { type });
+      if (heif || file.size > 200 * 1024 || Math.max(image.naturalWidth, image.naturalHeight) > 1280) {
+        const canvas = document.createElement('canvas'), context = canvas.getContext('2d');
+        if (!context) throw new ImagePreparationError('อุปกรณ์ไม่สามารถปรับขนาดรูปได้ กรุณาเลือกรูปอื่น');
+        let scale = Math.min(1, 1280 / Math.max(image.naturalWidth, image.naturalHeight));
+        let outputType = 'image/webp';
+        blob = null;
+        for (let attempt = 0; attempt < 6 && !blob; attempt++) {
+          canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+          canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+          if (outputType === 'image/jpeg') { context.fillStyle = '#fff'; context.fillRect(0, 0, canvas.width, canvas.height); }
+          context.drawImage(image, 0, 0, canvas.width, canvas.height);
+          for (const quality of [0.86, 0.72, 0.58, 0.46]) {
+            let candidate = await new Promise(resolve => canvas.toBlob(resolve, outputType, quality));
+            if (!candidate) throw new ImagePreparationError('อุปกรณ์ไม่สามารถย่อรูปได้ กรุณาเลือกรูปอื่น');
+            if (candidate.type !== outputType && outputType === 'image/webp') {
+              outputType = 'image/jpeg';
+              context.fillStyle = '#fff'; context.fillRect(0, 0, canvas.width, canvas.height);
+              context.drawImage(image, 0, 0, canvas.width, canvas.height);
+              candidate = await new Promise(resolve => canvas.toBlob(resolve, outputType, quality));
+            }
+            if (!candidate || candidate.type !== outputType) throw new ImagePreparationError('เบราว์เซอร์ไม่รองรับการบันทึกรูป กรุณาเลือกรูปอื่น');
+            if (candidate.size <= 200 * 1024) { blob = candidate; break; }
+          }
+          scale *= 0.75;
+        }
+        canvas.width = canvas.height = 0;
+        if (!blob) throw new ImagePreparationError('ไม่สามารถย่อรูปให้มีขนาดที่บันทึกได้ กรุณาเลือกรูปอื่น');
+      }
+      return await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reader.onabort = () => reject(new ImagePreparationError('ไม่สามารถอ่านไฟล์รูปภาพได้ กรุณาเลือกรูปใหม่'));
+        reader.readAsDataURL(blob);
+      });
     } finally { URL.revokeObjectURL(url); }
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = () => reject(new Error('ไม่สามารถอ่านไฟล์รูปภาพได้'));
-      reader.readAsDataURL(file);
+  }
+  const preparedImages = new Map();
+  function clearPreparedImage(id) {
+    preparedImages.delete(id);
+    $(id + '-status').textContent = '';
+    $(id + '-preview').hidden = true;
+    $(id + '-preview').removeAttribute('src');
+  }
+  for (const id of ['catalog-image', 'receive-photo']) {
+    $(id).addEventListener('change', () => {
+      clearPreparedImage(id);
+      const file = $(id).files[0];
+      if (!file) return;
+      const selection = { file, result: readCatalogImage(file).then(data => ({ data }), error => ({
+        error: error instanceof ImagePreparationError ? error : new Error('ปรับรูปไม่ได้ ไฟล์อาจเสียหรืออุปกรณ์มีหน่วยความจำไม่พอ กรุณาเลือกรูปอื่น', { cause: error })
+      })) };
+      preparedImages.set(id, selection);
+      $(id + '-status').textContent = 'กำลังปรับขนาดรูป…';
+      selection.result.then(result => {
+        if (preparedImages.get(id) !== selection) return;
+        if (result.error) {
+          $(id + '-status').textContent = result.error.message || 'ปรับรูปไม่ได้ อุปกรณ์อาจมีหน่วยความจำไม่พอ กรุณาเลือกรูปอื่น';
+          return;
+        }
+        $(id + '-preview').src = result.data;
+        $(id + '-preview').hidden = false;
+        $(id + '-status').textContent = 'รูปพร้อมบันทึกแล้ว';
+      });
     });
+  }
+  async function preparedImage(id, file) {
+    const selection = preparedImages.get(id);
+    if (!selection || selection.file !== file) throw new Error('กรุณาเลือกรูปใหม่ก่อนบันทึก');
+    const result = await selection.result;
+    if (result.error) throw result.error;
+    return result.data;
   }
   $('catalog-form').addEventListener('submit', async event => {
     event.preventDefault();
@@ -1203,7 +1293,7 @@
     const file = $('catalog-image').files[0];
     $('catalog-save').disabled = true;
     try {
-      if (file) image = await readCatalogImage(file);
+      if (file) image = await preparedImage('catalog-image', file);
       if (catalogFormVersion !== formVersion || catalogEditingId !== editingId || (editingId && !(state.catalog || []).some(product => product.id === editingId))) { notify('ข้อมูลที่กำลังแก้ไขเปลี่ยนไป กรุณาลองบันทึกอีกครั้ง'); return; }
       let id = editingId;
       if (!id) {
@@ -1214,7 +1304,7 @@
       const catalog = editingId ? state.catalog.map(item => item.id === editingId ? product : item) : [...(state.catalog || []), product];
       const submitted = editingId ? product : { ...product, id: undefined };
       if (await commitState({ ...state, catalog }, 'catalog', { product: submitted })) {
-        $('catalog-form').hidden = true; catalogEditingId = null; notify(editingId ? 'แก้ไขสินค้าแล้ว' : 'เพิ่มสินค้าแล้ว');
+        clearPreparedImage('catalog-image'); $('catalog-form').hidden = true; catalogEditingId = null; notify(editingId ? 'แก้ไขสินค้าแล้ว' : 'เพิ่มสินค้าแล้ว');
       }
     } catch (error) {
       notify(error.message || 'ไม่สามารถอ่านรูปภาพได้ กรุณาเลือกไฟล์รูปที่ถูกต้อง');
@@ -1319,11 +1409,15 @@
   }
   let receiveMode = 'existing', selectedReceiveProductId = '';
   function normalizedBarcode(value) { return value.trim().toLocaleLowerCase(); }
+  function matchingBarcodes(catalog, barcode) {
+    const normalized = normalizedBarcode(barcode);
+    return normalized ? catalog.filter(item => normalizedBarcode(item.barcode || '') === normalized) : [];
+  }
   function updateReceiveProducts() {
     const query = $('receive-barcode').value.trim(), catalog = state.catalog || [];
     const matches = query ? M.searchCatalog(state, query) : catalog;
     const barcode = normalizedBarcode(query);
-    const exact = barcode ? catalog.filter(item => normalizedBarcode(item.barcode || '') === barcode) : [];
+    const exact = matchingBarcodes(catalog, barcode);
     if (receiveMode === 'existing') {
       if (exact.length === 1) selectedReceiveProductId = exact[0].id;
       else if (exact.length > 1 || !matches.some(item => item.id === selectedReceiveProductId)) selectedReceiveProductId = '';
@@ -1393,7 +1487,7 @@
     if (receiveMode === 'new' && (!productName || sale === null)) { notify('ระบุชื่อและราคาขายสำหรับสินค้าใหม่'); return; }
     $('receive-save').disabled = true;
     try {
-      const photo = file ? await readCatalogImage(file) : '';
+      const photo = file ? await preparedImage('receive-photo', file) : '';
       if (version !== receivingVersion || page !== 'receiving') { notify('ข้อมูลการรับเปลี่ยนไป กรุณาบันทึกอีกครั้ง'); return; }
       product = receiveMode === 'existing'
         ? (state.catalog || []).find(item => item.id === selectedReceiveProductId)
@@ -1411,7 +1505,7 @@
         : await recordStock('purchase', boxId, product.id, quantity, canSeeCost() ? cost ?? undefined : undefined, notes, photo);
       if (saved) {
         if (receiveMode === 'new' && online) notify('สร้างสินค้าใหม่และบันทึกรับเข้าแล้ว');
-        $('receiving-form').reset(); selectedReceiveProductId = ''; receivingVersion++; matchBarcode(); renderReceiving();
+        $('receiving-form').reset(); clearPreparedImage('receive-photo'); selectedReceiveProductId = ''; receivingVersion++; matchBarcode(); renderReceiving();
       }
     } catch (error) { notify(error.message || 'ไม่สามารถอ่านรูปภาพได้'); }
     finally { $('receive-save').disabled = false; }
@@ -1422,6 +1516,7 @@
     scanFrame = null;
     if (cameraStream) cameraStream.getTracks().forEach(track => track.stop());
     cameraStream = null; $('scan-video').srcObject = null; $('scan-video').hidden = true;
+    $('scan-preview').hidden = true; $('scan-zoom-controls').hidden = true; $('scan-zoom').disabled = false;
     $('scan-start').hidden = false; $('scan-stop').hidden = true;
   }
   let decoderLoad;
@@ -1465,25 +1560,80 @@
       $('scan-status').textContent = 'บาร์โค้ดไม่ถูกต้องหรือยาวเกิน 80 ตัวอักษร กรุณาตรวจสอบและพิมพ์เอง';
       return;
     }
-    $('receive-barcode').value = value;
-    $('receive-barcode').dispatchEvent(new Event('input', { bubbles: true }));
-    $('scan-status').textContent = `อ่านบาร์โค้ดแล้ว: ${$('receive-barcode').value}`;
+    if (page === 'search') {
+      $('catalog-search').value = value;
+      catalogScanBarcode = normalizedBarcode(value);
+      renderCatalog();
+      const count = matchingBarcodes(state.catalog || [], catalogScanBarcode).length;
+      $('scan-status').textContent = count
+        ? `อ่านบาร์โค้ดแล้ว: ${value} · พบ ${count} รายการ`
+        : `อ่านบาร์โค้ดแล้ว: ${value} · ไม่พบสินค้าในแค็ตตาล็อก`;
+    } else {
+      $('receive-barcode').value = value;
+      $('receive-barcode').dispatchEvent(new Event('input', { bubbles: true }));
+      $('scan-status').textContent = `อ่านบาร์โค้ดแล้ว: ${$('receive-barcode').value}`;
+    }
   }
+  function showCameraZoom(track) {
+    if (typeof track.getCapabilities !== 'function' || typeof track.applyConstraints !== 'function') return;
+    let capabilities, current;
+    try { capabilities = track.getCapabilities(); current = track.getSettings?.().zoom; }
+    catch (error) {
+      $('scan-status').textContent = 'ตรวจสอบการซูมไม่ได้ ลองขยับกล้องเข้าใกล้บาร์โค้ด';
+      return;
+    }
+    const zoom = capabilities.zoom;
+    if (!zoom || !Number.isFinite(zoom.min) || !Number.isFinite(zoom.max) || zoom.max <= zoom.min) return;
+    const input = $('scan-zoom');
+    input.min = zoom.min; input.max = zoom.max;
+    input.step = Number.isFinite(zoom.step) && zoom.step > 0 ? zoom.step : 'any';
+    input.value = Number.isFinite(current) ? current : zoom.min;
+    $('scan-zoom-value').textContent = Number.isFinite(current) ? `${current.toFixed(1)}×` : '';
+    $('scan-zoom-controls').hidden = false;
+  }
+  $('scan-zoom').addEventListener('change', async event => {
+    const track = cameraStream?.getVideoTracks()[0], request = cameraRequest;
+    if (!track) return;
+    const input = event.currentTarget, zoom = Number(input.value);
+    input.disabled = true;
+    try {
+      await track.applyConstraints({ advanced: [{ zoom }] });
+      if (request !== cameraRequest) return;
+      const actual = track.getSettings?.().zoom;
+      if (!Number.isFinite(actual)) {
+        $('scan-zoom-value').textContent = '';
+        $('scan-status').textContent = 'ยืนยันระดับซูมไม่ได้ ลองขยับกล้องเข้าใกล้บาร์โค้ด';
+      } else {
+        input.value = actual;
+        $('scan-zoom-value').textContent = `${actual.toFixed(1)}×`;
+      }
+    } catch (error) {
+      if (request === cameraRequest) $('scan-status').textContent = 'ซูมกล้องไม่ได้ ลองขยับกล้องเข้าใกล้บาร์โค้ด';
+    } finally { if (request === cameraRequest) input.disabled = false; }
+  });
   $('scan-start').addEventListener('click', async () => {
+    scanImageRequest++; $('scan-image').value = '';
     if (window.isSecureContext === false) { $('scan-status').textContent = 'กล้องต้องใช้หน้า HTTPS ที่เชื่อถือได้ หากเปิดผ่านตัวอย่างให้เปิดหน้า HTTPS โดยตรง หรือพิมพ์บาร์โค้ด'; return; }
     if (!navigator.mediaDevices?.getUserMedia) { $('scan-status').textContent = 'เบราว์เซอร์นี้ไม่สามารถเปิดกล้องได้ กรุณาใช้ Safari ผ่าน HTTPS หรือพิมพ์บาร์โค้ด'; return; }
-    stopCamera(); const request = cameraRequest;
+    stopCamera(); const request = cameraRequest, scanPage = page;
     $('scan-start').hidden = true; $('scan-stop').hidden = false;
     $('scan-status').textContent = 'กำลังขอสิทธิ์ใช้กล้อง';
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
-      if (request !== cameraRequest || page !== 'receiving' || document.hidden) { stream.getTracks().forEach(track => track.stop()); return; }
-      cameraStream = stream; $('scan-video').srcObject = stream; $('scan-video').hidden = false;
+      const streamPromise = navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+      const readerPromise = barcodeReader().then(reader => ({ reader }), error => ({ error }));
+      const stream = await streamPromise;
+      if (request !== cameraRequest || page !== scanPage || document.hidden) { stream.getTracks().forEach(track => track.stop()); return; }
+      cameraStream = stream; $('scan-video').srcObject = stream; $('scan-video').hidden = false; $('scan-preview').hidden = false;
       await $('scan-video').play();
       if (request !== cameraRequest) return;
-      const detector = await barcodeReader();
+      $('scan-status').textContent = 'กำลังเตรียมตัวอ่านบาร์โค้ด';
+      const result = await readerPromise;
       if (request !== cameraRequest) return;
-      $('scan-status').textContent = 'หันกล้องไปที่บาร์โค้ด';
+      if (result.error) throw result.error;
+      const detector = result.reader;
+      $('scan-status').textContent = 'ให้บาร์โค้ดอยู่ในกรอบและรอภาพชัด หากเบลอให้ขยับออกเล็กน้อย';
+      const track = stream.getVideoTracks()[0];
+      if (track) showCameraZoom(track);
       const scan = async () => {
         if (request !== cameraRequest || !cameraStream) return;
         try {
@@ -1492,8 +1642,11 @@
           if (request !== cameraRequest) return;
           const code = codes.find(item => item.rawValue)?.rawValue;
           if (code) { stopCamera(); setScannedBarcode(code); return; }
-          scanFrame = setTimeout(scan, 200);
-        } catch (error) { stopCamera(); $('scan-status').textContent = 'อ่านบาร์โค้ดจากกล้องไม่ได้ กรุณาพิมพ์หรือเลือกรูปรหัส'; }
+          scanFrame = setTimeout(scan, 100);
+        } catch (error) {
+          if (request !== cameraRequest) return;
+          stopCamera(); $('scan-status').textContent = 'อ่านบาร์โค้ดจากกล้องไม่ได้ กรุณาพิมพ์หรือเลือกรูปรหัส';
+        }
       };
       scanFrame = setTimeout(scan, 0);
     } catch (error) {
@@ -1509,20 +1662,30 @@
     }
   });
   $('scan-stop').addEventListener('click', () => { stopCamera(); $('scan-status').textContent = 'หยุดกล้องแล้ว'; });
+  $('scan-image-button').addEventListener('click', () => $('scan-image').click());
+  $('scan-image').addEventListener('click', () => { scanPickerRequest = scanImageRequest; scanPickerPage = page; });
   $('scan-image').addEventListener('change', async event => {
     const file = event.target.files[0]; if (!file) return;
+    if (!['search', 'receiving'].includes(page) || (scanPickerRequest !== null && (scanPickerRequest !== scanImageRequest || scanPickerPage !== page))) {
+      scanPickerRequest = null; event.target.value = ''; return;
+    }
+    scanPickerRequest = null;
+    stopCamera(); const request = ++scanImageRequest, scanPage = page;
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) { $('scan-status').textContent = 'เลือกรูป PNG, JPEG หรือ WebP ขนาดไม่เกิน 5 MB'; event.target.value = ''; return; }
+    $('scan-status').textContent = 'กำลังอ่านบาร์โค้ดจากรูป';
     const url = URL.createObjectURL(file);
     try {
       const image = new Image();
       await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = reject; image.src = url; });
       const codes = await (await barcodeReader()).detect(image);
+      if (request !== scanImageRequest || page !== scanPage) return;
       const code = codes.find(item => item.rawValue)?.rawValue;
       if (code) setScannedBarcode(code); else $('scan-status').textContent = 'ไม่พบบาร์โค้ดในรูป กรุณาลองใหม่หรือพิมพ์เอง';
-    } catch (error) { $('scan-status').textContent = 'อ่านรูปรหัสไม่ได้ กรุณาลองใหม่หรือพิมพ์เอง'; }
-    finally { URL.revokeObjectURL(url); event.target.value = ''; }
+    } catch (error) {
+      if (request === scanImageRequest && page === scanPage) $('scan-status').textContent = 'อ่านรูปรหัสไม่ได้ กรุณาลองใหม่หรือพิมพ์เอง';
+    } finally { URL.revokeObjectURL(url); if (request === scanImageRequest) event.target.value = ''; }
   });
-  document.addEventListener('visibilitychange', () => { if (document.hidden && page === 'receiving') { stopCamera(); $('scan-status').textContent = 'หยุดกล้องเมื่อออกจากหน้า'; } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && ['search', 'receiving'].includes(page)) { stopCamera(); $('scan-status').textContent = 'หยุดกล้องเมื่อออกจากหน้า'; } });
   function renderDashboard() {
     $('dashboard-cogs-card').hidden = !canSeeCost();
     $('dashboard-profit-card').hidden = !canSeeCost();
@@ -1596,7 +1759,17 @@
     }
   }
   function setPage(next) {
-    if (page === 'receiving' && next !== 'receiving') { stopCamera(); receivingVersion++; }
+    if (page !== next && ['search', 'receiving'].includes(page)) {
+      stopCamera(); scanImageRequest++; $('scan-image').value = '';
+      if (page === 'receiving') receivingVersion++;
+      if (page === 'search') catalogFormVersion++;
+    }
+    if (page !== next && ['search', 'receiving'].includes(next)) {
+      $(next === 'search' ? 'catalog-scanner-slot' : 'receive-scanner-slot').append($('barcode-scanner'));
+      $('scan-status').textContent = next === 'search'
+        ? 'สแกนบาร์โค้ดหรือเลือกรูปรหัสเพื่อค้นหา'
+        : 'พิมพ์บาร์โค้ดได้หากอุปกรณ์ไม่รองรับการสแกน';
+    }
     const keepLocated = page === 'search' && next === 'placement' && located?.boxId === selectedId;
     page = next; dashboardRequest++; if (!keepLocated) selectedId = null;
     tool = 'select'; movementTarget = null; $('movement-form').hidden = true;
